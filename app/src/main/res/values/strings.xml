@@ -4,12 +4,13 @@
     <string name="logo_text">Logo</string>
     <string name="settings_text">Settings</string>
     <string name="fundus_image">Fundus Image</string>
-    <string name="segmentation">Segmentation</string>
+    <string name="fundus_overlay">Fundus Overlay</string>
+    <string name="segmentation">RBV</string>
     <string name="optic_disc">Optic Disc</string>
     <string name="lesion">Lesion</string>
     <string name="process_image">Process Image</string>
-    <string name="press_choose_button_to_select_image">Press Image icon or Choose Image button to select image</string>
-    <string name="camera">Camera</string>
+    <string name="press_choose_button_to_select_image">Load fundus image</string>
+    <string name="camera">Capture fundus image with handheld fundus lens.</string>
     <string name="or">or</string>
     <string name="choose_image">Choose Image</string>
     <string name="de_select_all">De-select All</string>
@@ -18,9 +19,22 @@
     <string name="image_settings">Image Settings</string>
     <string name="save">Save</string>
     <string name="reset_settings">Reset Settings</string>
-    <string name="process_complete">"Done. Press the extracted features shown below for more options."</string>
+    <string name="process_complete">Done. Press the extracted features shown below for more options.</string>
     <string name="roi_checkbox_text">"Identify Region of Interest"</string>
     <string name="identify_region_of_interest">Identify Region of Interest</string>
     <string name="optic_disc_dl_assist">Optic Disc DL Assist</string>
     <string name="resize_image">Image Quality</string>
+    <string name="loading">Loading…</string>
+    <string name="permission_required_error">Permission required to use this application</string>
+    <string name="mask_save_error">Unable to save mask color settings.</string>
+    <string name="image_settings_save_error">Unable to save image settings.</string>
+    <string name="compile_complete">DL model Compiled.</string>
+    <string name="compiling">Loading DL model… Please Wait!</string>
+    <string name="checking_permission">Checking Permission</string>
+
+    <string name="progress_percentage">%1$.1f%%</string>
+    <string name="list_errors">"• %1$s"</string>
+    <!-- TODO: Remove or change this placeholder text -->
+    <string name="hello_blank_fragment">Hello blank fragment</string>
+
 </resources>

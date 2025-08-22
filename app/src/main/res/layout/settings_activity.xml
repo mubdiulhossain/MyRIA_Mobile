@@ -4,6 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
+    android:fitsSystemWindows="true"
     tools:context=".SettingsActivity">
 
     <com.google.android.material.appbar.AppBarLayout
@@ -13,7 +14,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
-        <androidx.appcompat.widget.Toolbar
+        <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -21,55 +22,31 @@
             android:minHeight="?attr/actionBarSize"
             android:theme="?attr/actionBarTheme"
             tools:layout_editor_absoluteX="0dp"
+            app:title="@string/settings_text"
+            app:navigationIcon="@drawable/ic_baseline_arrow_back_24"
             tools:layout_editor_absoluteY="0dp">
 
-            <ImageButton
-                android:id="@+id/backArrowButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="start"
-                android:layout_marginEnd="10dp"
-                android:minWidth="48dp"
-                android:minHeight="48dp"
-                android:backgroundTint="@color/white"
-                android:contentDescription="@string/back"
-                android:padding="10dp"
-                android:src="@drawable/ic_baseline_arrow_back_24" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:text="@string/settings_text"
-                android:layout_gravity="start"
-                android:textColor="@color/white"
-                android:layout_margin="10dp"
-                android:padding="5dp"
-                android:textSize="20sp"/>
-
-        </androidx.appcompat.widget.Toolbar>
+        </com.google.android.material.appbar.MaterialToolbar>
 
         <ScrollView
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:padding="10dp"
-            android:background="@color/white">
+            android:padding="10dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <androidx.cardview.widget.CardView
+                <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_margin="10dp"
-                    android:elevation="20dp">
+                    app:cardElevation="10dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:background="@color/white">
+                        android:orientation="vertical">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -81,20 +58,16 @@
                                 android:layout_height="wrap_content"
                                 android:text="@string/mask_colors"
                                 android:layout_gravity="start"
-                                android:textColor="@color/dark_gray"
-                                android:layout_weight="1"
+                                android:layout_weight="2"
                                 android:textStyle="bold"
-                                android:padding="15dp"
-                                android:layout_marginStart="5dp"
+                                android:padding="10dp"
                                 android:textSize="20sp"/>
                             <ImageButton
                                 android:id="@+id/colorResetButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="match_parent"
-
                                 android:minWidth="48dp"
                                 android:minHeight="48dp"
-                                android:layout_marginStart="5dp"
                                 android:contentDescription="@string/reset_settings"
                                 android:padding="10dp"
                                 android:src="@drawable/ic_baseline_refresh_24" />
@@ -109,25 +82,25 @@
                             android:layout_marginEnd="20dp"
                             android:layout_marginBottom="20dp"
                             android:layout_gravity="center"
+                            android:visibility="visible"
                             android:orientation="vertical">
 
                         </LinearLayout>
 
                     </LinearLayout>
 
-                </androidx.cardview.widget.CardView>
+                </com.google.android.material.card.MaterialCardView>
 
-                <androidx.cardview.widget.CardView
+                <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_margin="10dp"
-                    android:elevation="20dp">
+                    android:layout_marginTop="10dp"
+                    app:cardElevation="10dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:background="@color/white">
+                        android:orientation="vertical">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -140,10 +113,8 @@
                                 android:text="@string/image_settings"
                                 android:layout_gravity="start"
                                 android:textStyle="bold"
-                                android:padding="15dp"
-                                android:textColor="@color/dark_gray"
                                 android:layout_weight="1"
-                                android:layout_marginStart="5dp"
+                                android:padding="10dp"
                                 android:textSize="20sp"/>
                             <ImageButton
                                 android:id="@+id/resetImageSettingsButton"
@@ -151,73 +122,63 @@
                                 android:layout_height="match_parent"
                                 android:minWidth="48dp"
                                 android:minHeight="48dp"
-                                android:layout_marginStart="5dp"
                                 android:contentDescription="@string/reset_settings"
                                 android:padding="10dp"
                                 android:src="@drawable/ic_baseline_refresh_24" />
 
                         </LinearLayout>
 
+                        <CheckBox
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:id="@+id/identifyROICheckbox"
+                            android:padding="10dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:text="@string/identify_region_of_interest"/>
+
+                        <CheckBox
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:id="@+id/odDLAssistCheckBox"
+                            android:padding="10dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:text="@string/optic_disc_dl_assist"/>
+
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="25dp"
-                            android:layout_marginEnd="20dp"
-                            android:layout_marginBottom="20dp"
-                            android:layout_gravity="center"
+                            android:padding="10dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
                             android:orientation="vertical">
-
-                            <CheckBox
+                            <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:textColor="@color/dark_gray"
-                                android:id="@+id/identifyROICheckbox"
-                                android:text="@string/identify_region_of_interest"/>
-
-                            <CheckBox
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:id="@+id/odDLAssistCheckBox"
-                                android:textColor="@color/dark_gray"
-                                android:text="@string/optic_disc_dl_assist"/>
-
+                                android:text="@string/resize_image"/>
                             <LinearLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:padding="10dp"
-                                android:orientation="vertical">
+                                android:layout_marginTop="10dp"
+                                android:orientation="horizontal">
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:textColor="@color/dark_gray"
-                                    android:text="@string/resize_image"/>
-                                <LinearLayout
+                                    android:id="@+id/textViewResizeSeekLabel"/>
+                                <SeekBar
                                     android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="10dp"
-                                    android:orientation="horizontal">
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:textColor="@color/dark_gray"
-                                        android:id="@+id/textViewResizeSeekLabel"/>
-                                    <SeekBar
-                                        android:layout_width="match_parent"
-                                        android:id="@+id/seekBarResizeSetting"
-                                        android:max="75"
-                                        android:layout_height="wrap_content"/>
-
-                                </LinearLayout>
+                                    android:id="@+id/seekBarResizeSetting"
+                                    android:max="75"
+                                    android:layout_height="wrap_content"/>
 
                             </LinearLayout>
-
-
 
                         </LinearLayout>
 
                     </LinearLayout>
 
-                </androidx.cardview.widget.CardView>
+                </com.google.android.material.card.MaterialCardView>
 
             </LinearLayout>
 

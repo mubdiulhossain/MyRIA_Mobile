@@ -14,3 +14,9 @@
 .cxx
 local.properties
 /app/src/main/python/u_net/weights
+/app/src/main/python/.vs
+/app/src/main/assets/*.tflite
+/app/src/main/python/.ipynb_checkpoints
+/app/src/main/python/*.ipynb
+/app/src/main/python/*.pkl
+/app/src/main/python/*.h5

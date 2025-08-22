@@ -53,8 +53,8 @@ public class ZoomableRelativeLayout extends RelativeLayout {
         }
         else
         {
-            pivotX = getWidth()/2;
-            pivotY = getHeight()/2;
+            pivotX = (float) getWidth() /2;
+            pivotY = (float) getHeight() /2;
 
             mPivotX = mPivotX + (pivotX - mPivotX) * (1 - scaleFactor);
             mPivotY = mPivotY + (pivotY - mPivotY) * (1 - scaleFactor);

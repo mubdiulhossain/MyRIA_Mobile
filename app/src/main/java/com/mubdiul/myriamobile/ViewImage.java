@@ -117,6 +117,7 @@ public class ViewImage extends AppCompatActivity {
     @Override
     public void onBackPressed() {
         //to free up some memories
+        super.onBackPressed();
         photoViewRelativeLayout.removeAllViews();
         checkboxControlLinearLayout.removeAllViews();
         finish();

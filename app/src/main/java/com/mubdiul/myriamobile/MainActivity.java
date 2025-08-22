@@ -1,110 +1,147 @@
 package com.mubdiul.myriamobile;
 
 import android.Manifest;
-import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
-import android.widget.Toast;
+import android.util.Log;
+import android.view.View;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
+import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
+import androidx.lifecycle.ViewModelProvider;
 
-import com.chaquo.python.Python;
-import com.chaquo.python.android.AndroidPlatform;
-import com.mubdiul.myriamobile.utility.Utility;
+import com.mubdiul.myriamobile.databinding.ActivityMainBinding;
+import com.mubdiul.myriamobile.repository.FileHandlingRepository;
+import com.mubdiul.myriamobile.utility.ProcessingState;
+import com.mubdiul.myriamobile.view_models.MainViewModel;
+import com.mubdiul.myriamobile.view_models.MainViewModelFactory;
 
-public class MainActivity extends Activity {
+public class MainActivity extends AppCompatActivity {
 
     private static final int WRITE_PERMISSION = 101;
-    private Utility utility;
+    private MainViewModel mainViewModel;
+    private ActivityMainBinding activityMainBinding;
     final private String TAG = "MainActivity";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        //setContentView(R.layout.custom_progress_bar);
+        Log.i(TAG, "onCreate: Check Skipped Before init()");
+        activityMainBinding = ActivityMainBinding.inflate(getLayoutInflater());
+        setContentView(activityMainBinding.getRoot());
+        activityMainBinding.loadingTextInfo.setText(R.string.checking_permission);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-        {
+        checkPermissionsAndInit(); //checks and ask android read/write permissions if necessary
+    }
+
+    private void checkPermissionsAndInit() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            init();
+            return;
+        }
+
+        if (checkCallingOrSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED ||
+                checkCallingOrSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+
+            ActivityCompat.requestPermissions(
+                    this,
+                    permissions(),
+                    WRITE_PERMISSION
+            );
+
+            progressIssue(getString(R.string.permission_required_error));
+
+        } else {
             init();
         }
-        else
-        {
-            if (this.checkCallingOrSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED ||
-                    this.checkCallingOrSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
-            {
-                ActivityCompat.requestPermissions(MainActivity.this,
-                        permissions(),
-                        WRITE_PERMISSION);
-
-                Toast.makeText(MainActivity.this, "Permission required to use this application", Toast.LENGTH_SHORT).show();
-            }
-            else
-            {
-                init();
-            }
-        }
-    }
-
-    private void init()
-    {
-        utility = new Utility();
-        if (!Python.isStarted()) {
-            Python.start(new AndroidPlatform(MainActivity.this));
-        }
-
-        createMaskSettingsIfNotExists();
-        configureImageSettings();
-
-        Intent intent = new Intent(MainActivity.this, DashActivity.class);
-        startActivity(intent);
-
-        finish();
     }
     @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == WRITE_PERMISSION) {
             if (permissions[0].equals(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
                 if (grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                     init();
-
-                } else {
-                    Toast.makeText(MainActivity.this, "Hello. Permission required to use this application", Toast.LENGTH_SHORT).show();
+                }
+                else {
+                    progressIssue(getString(R.string.permission_required_error));
                     finish();
                 }
             }
         }
     }
-    @Override
-    protected void onStart() {
-        super.onStart();
-    }
-    private void createMaskSettingsIfNotExists() //init default mask colors
+    private void init()
     {
-        if (utility.getMaskColor(MainActivity.this) == null)
-        {
-            boolean isSavedSuccessfully = utility.saveMaskColor(utility.defaultMaskColorCodes(), MainActivity.this);
+        activityMainBinding.circularProgressIndicator.setVisibility(View.VISIBLE);
+        activityMainBinding.circularProgressIndicator.setProgress(0);
+        activityMainBinding.loadingTextInfo.setText(R.string.loading);
+        activityMainBinding.progressText.setText(
+                String.format(
+                        getString(R.string.progress_percentage),
+                        0f
+                ));
 
-            if (!isSavedSuccessfully)
-            {
-                Toast.makeText(MainActivity.this, "Unable to save mask color settings.", Toast.LENGTH_SHORT).show();
-            }
-        }
+        //repository init. all are singleton so only need to init once (application wide).
+        // The context must be application context (not activity, to prevent memory leaks)
+
+        FileHandlingRepository fileHandlingRepository =
+                FileHandlingRepository.Companion.getInstance(getApplicationContext());
+
+        //no need to pass PythonRepository, since its a kotlin object and python is initiated,
+        // it can access other python module inside view model,
+        // e.g., PythonRepository.initAndroidPythonHandler()
+
+        MainViewModelFactory mainViewModelFactory =
+                new MainViewModelFactory(
+                        fileHandlingRepository
+                );
+        mainViewModel = new ViewModelProvider(
+                this,
+                mainViewModelFactory
+        ).get(MainViewModel.class);
+        activityMainBinding.circularProgressIndicator.setProgress(0);
+        activityMainBinding.circularProgressIndicator.setVisibility(View.VISIBLE);
+        mainViewModel.initProcessingModules();
+        observeHandlerProgress();
     }
-    private void configureImageSettings()
+
+    private void observeHandlerProgress()
     {
-        if (utility.getImageSettings(MainActivity.this) == null)
-        {
-            boolean isSavedSuccessfully = utility.saveImageSettings(utility.defaultImageSettings(), MainActivity.this);
+        mainViewModel.getProcessingState().observe(this, state-> {
+            switch (state) {
+                case ProcessingState.CurrentProgress currentProgress -> {
+                    activityMainBinding.loadingTextInfo.setText(currentProgress.getTitle());
+                    int percentage = (int) currentProgress.getPercentage();
 
-            if (!isSavedSuccessfully)
-            {
-                Toast.makeText(MainActivity.this, "Unable to save mask color settings.", Toast.LENGTH_SHORT).show();
+                    activityMainBinding.progressText.setText(
+                            String.format(
+                                    getString(R.string.progress_percentage),
+                                    currentProgress.getPercentage()
+                            ));
+                    activityMainBinding.circularProgressIndicator.setProgress(percentage);
+                }
+                case ProcessingState.Issues issues -> {
+                    activityMainBinding.loadingTextInfo.setText(issues.getFailedModules().get(0));
+                }
+                case ProcessingState.CompletedProgress completedProgress -> {
+
+                    progressDone(completedProgress.getTitle());
+
+                    startActivity(
+                            new Intent(MainActivity.this, DashActivity.class
+                            ));
+                    finish();
+                }
+                default -> {
+                }
             }
-        }
+        });
     }
+
     public static String[] storage_permissions = {
             android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
             android.Manifest.permission.READ_EXTERNAL_STORAGE
@@ -123,5 +160,26 @@ public class MainActivity extends Activity {
             p = storage_permissions;
         }
         return p;
+    }
+    private void progressDone(String text)
+    {
+        activityMainBinding.loadingTextInfo.setText(text);
+        activityMainBinding.progressText.setText(
+                String.format(
+                        getString(R.string.progress_percentage),
+                        100f
+                ));
+        activityMainBinding.circularProgressIndicator.setProgress(100);
+    }
+    private void progressIssue(String text)
+    {
+        activityMainBinding.loadingTextInfo.setText(text);
+        activityMainBinding.progressText.setText(
+                String.format(
+                        getString(R.string.progress_percentage),
+                        0f
+                ));
+        activityMainBinding.circularProgressIndicator.setProgress(0);
+        activityMainBinding.circularProgressIndicator.setVisibility(View.INVISIBLE);
     }
 }

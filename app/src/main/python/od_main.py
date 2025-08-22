@@ -2,7 +2,7 @@ import numpy as np
 #import cosfire as c
 
 from skimage import morphology
-import sys
+#import sys
 import cv2
 import math
 import Tools.preprocess_od as pp_od

@@ -31,14 +31,7 @@ import java.util.Objects;
 public class Utility {
 
     private final String TAG = "Utility";
-    public String getFileName(String result)
-    {
-        int cut = result.lastIndexOf('/');
-        if (cut != -1) {
-            result = result.substring(cut + 1);
-        }
-        return result;
-    }
+
 
     public Bitmap changeMaskColor(@NonNull Bitmap mask, Integer previousColor, Integer newColor)
     {
@@ -215,13 +208,13 @@ public class Utility {
     {
         ContextWrapper cw = new ContextWrapper(context);
         File directory = cw.getDir("maskColorPref", Context.MODE_PRIVATE);
-        File mypath = new File(directory,"maskColorConfig.conf");
+        File myPath = new File(directory,"maskColorConfig.conf");
 
         LinkedHashMap<String, Integer> colorCodes = null;
 
         BufferedReader br;
         try {
-            br = new BufferedReader(new FileReader(mypath));
+            br = new BufferedReader(new FileReader(myPath));
 
             colorCodes = new LinkedHashMap<>();
 

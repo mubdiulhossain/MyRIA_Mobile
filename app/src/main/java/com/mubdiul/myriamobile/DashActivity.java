@@ -1,556 +1,422 @@
 package com.mubdiul.myriamobile;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.app.ProgressDialog;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
 import android.view.View;
-import android.view.WindowManager;
-import android.widget.Button;
-import android.widget.CheckBox;
-import android.widget.ImageButton;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.RelativeLayout;
-import android.widget.TextView;
+import android.view.animation.Animation;
+import android.view.animation.AnimationUtils;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.FileProvider;
+import androidx.core.util.ObjectsCompat;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
+import androidx.fragment.app.FragmentTransaction;
+import androidx.lifecycle.ViewModelProvider;
 
-import com.bumptech.glide.Glide;
-import com.chaquo.python.PyObject;
-import com.chaquo.python.Python;
-import com.chaquo.python.android.AndroidPlatform;
-import com.mubdiul.myriamobile.utility.ProcessHandler;
-import com.mubdiul.myriamobile.utility.ScalableImageView;
-import com.mubdiul.myriamobile.utility.Utility;
+import com.mubdiul.myriamobile.databinding.ActivityDashBinding;
+import com.mubdiul.myriamobile.fragments.CameraFragment;
+import com.mubdiul.myriamobile.fragments.ImageProcessingFragment;
+import com.mubdiul.myriamobile.repository.FileHandlingRepository;
+import com.mubdiul.myriamobile.utility.AnimationHelpers;
+import com.mubdiul.myriamobile.utility.ErrorListDialog;
+import com.mubdiul.myriamobile.utility.ProcessingState;
+import com.mubdiul.myriamobile.view_models.DashViewModel;
+import com.mubdiul.myriamobile.view_models.DashViewModelFactory;
 
-import org.beyka.tiffbitmapfactory.TiffBitmapFactory;
-
-import java.io.File;
 import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
+import java.util.List;
 
 public class DashActivity extends AppCompatActivity {
 
     final private String TAG = "DashActivity";
 
-    //private Bitmap currentBitmapImage;
-    private TextView fileNameText;
-    private TextView processCompleteStatus;
-    private Button processImageButton;
-    private CheckBox checkboxSeg;
-    private CheckBox checkboxOD;
-    private CheckBox checkboxLesion;
-    private ImageView imageView;
-    private ImageButton cameraButton;
-    private Button chooseImageButton;
-    private LinearLayout processImageLinearLayout;
-    private LinearLayout processImageInformationLinearLayout;
-    private RelativeLayout showProcessedImagesLayout;
-    private Utility utility;
-    private LinkedHashMap<String, String> imagesSavedToBeDeletedFromStorage;
-    private String originalImageSavePath;
-    private Long viewImageLastClickTime;
+    // The image capture and processing view was previously in this activity. now they are in
+    // their own fragment with their own operation logic
+    private static final String IMAGE_PROCESSING_TAG = "IMAGE_PROCESSING_FRAGMENT_TAG";
+    private static final String CAMERA_FRAGMENT_TAG = "CAMERA_FRAGMENT_TAG";
 
-    private boolean roi_identify;
-    private boolean od_dl_assists;
-    private double resize_value;
-    private PyObject pyMain;
+    private ActivityDashBinding activityDashBinding;
+    private ActivityResultLauncher<Uri> cameraLauncher;
+    private ActivityResultLauncher<Intent> filePickerLauncher;
+    private DashViewModel dashViewModel;
+
+    //to prevent user from interacting while app doing some heavy work in background
+
+    //for progress status rest
+    private final Handler resetHandler = new Handler(Looper.getMainLooper());
+    private final Runnable resetRunnable = this::resetProgressStatusFadeOut;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_dash);
 
-        initAndroidPythonHandler();
+        activityDashBinding = ActivityDashBinding.inflate(getLayoutInflater());
+        setContentView(activityDashBinding.getRoot());
 
-        fileNameText = findViewById(R.id.fileNameText);
-        processCompleteStatus = findViewById(R.id.processCompleteStatus);
-        processImageButton = findViewById(R.id.processImageButton);
-        checkboxSeg = findViewById(R.id.checkboxSeg);
-        checkboxOD = findViewById(R.id.checkboxOD);
-        checkboxLesion = findViewById(R.id.checkboxLesion);
-        imageView = findViewById(R.id.imageView);
+        FileHandlingRepository fileHandlingRepository =
+                FileHandlingRepository.Companion.getInstance(getApplicationContext());
 
-        processImageLinearLayout = findViewById(R.id.processImageLinearLayout);
-        processImageInformationLinearLayout = findViewById(R.id.processImageInformationLinearLayout);
-        showProcessedImagesLayout = findViewById(R.id.showProcessedImages);
+        DashViewModelFactory dashViewModelFactory =
+                new DashViewModelFactory(fileHandlingRepository);
 
-        chooseImageButton = findViewById(R.id.chooseImageButton);
-        ImageView settingButton = findViewById(R.id.settingButton);
-        cameraButton = findViewById(R.id.cameraButton);
+        dashViewModel = new ViewModelProvider(
+                this,
+                dashViewModelFactory
+        ).get(DashViewModel.class);
 
-        roi_identify = true;
-        od_dl_assists = false;
-        resize_value = 1.0;
 
-        utility = new Utility();
-        viewImageLastClickTime = 0L;
-        imagesSavedToBeDeletedFromStorage = new LinkedHashMap<>();
-        originalImageSavePath = "";
+        if (savedInstanceState == null) {
 
-        deactivateImageLayout();
-
-        if (! Python.isStarted()) {
-            Python.start(new AndroidPlatform(DashActivity.this));
+            getSupportFragmentManager().beginTransaction()
+                    .add(R.id.fragmentContainer, new ImageProcessingFragment(), IMAGE_PROCESSING_TAG)
+                    .add(R.id.fragmentContainer, new CameraFragment(), CAMERA_FRAGMENT_TAG)
+                    .hide(ObjectsCompat.requireNonNull(getSupportFragmentManager().findFragmentByTag(CAMERA_FRAGMENT_TAG)))
+                    .commitNow();
         }
-        settingButton.setOnClickListener(view -> {
+
+        buttonListeners();
+        //viewmodel and image loading (android) result observers
+        observers();
+    }
+
+    private void buttonListeners() {
+        activityDashBinding.settingButton.setOnClickListener(view -> {
             Intent intent = new Intent(DashActivity.this, SettingsActivity.class);
             startActivity(intent);
         });
+        //will launch default camera when camera image button pressed
+        //this will get an URI (will be stored inside App's data storage /MyRIACaptured)
+        //once camera button is pressed
+        activityDashBinding.cameraButton.setOnClickListener(view -> {
+            switchToCameraFragment();
+            //dashViewModel.getCameraUri();
+        });  // then we will observe
 
-        initActivityCameraLauncher(); //will launch default camera when camera image button pressed
-        initActivityFileExplorerLauncher(); //will launch file opener when choose image button pressed
+        //will launch file opener when choose image button pressed
+        //we don't need to generate an URI since the picked stored image already have one.
+        activityDashBinding.chooseImageButton.setOnClickListener(v -> {
 
-        // this button will start process the retinal image
-        processImageButton.setOnClickListener(
-                v -> processButtonPressed()
-        );
+            switchToImageProcessingFragment();
 
+            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.setType("image/*");
+            filePickerLauncher.launch(intent); // so we just pass the intent which contains the URI
+        });
     }
-    private void initAndroidPythonHandler()
-    {
-        ProgressDialog pdLoading = new ProgressDialog(DashActivity.this);
 
-        pdLoading.setMessage("\tCompiling DL model...\n\tPlease wait.");
-        pdLoading.setCancelable(false);
-        pdLoading.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        pdLoading.show();
+/*    private void initCameraFragment() {
+        getSupportFragmentManager().beginTransaction()
+                .add(R.id.fragmentContainer, new CameraFragment(), CAMERA_FRAGMENT_TAG)
+                .commit();
+    }
 
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        Handler handler = new Handler(Looper.getMainLooper());
-        executor.execute(() -> {
+    private void initImageProcessingFragment() {
+        getSupportFragmentManager().beginTransaction()
+                .add(R.id.fragmentContainer, new ImageProcessingFragment(), IMAGE_PROCESSING_TAG)
+                .commit();
+    }*/
 
-            pyMain = Python.getInstance().getModule("androidPythonHandler").callAttr("AndroidPythonHandler");
+    public void switchToCameraFragment() {
+        FragmentManager fragmentManager = getSupportFragmentManager();
+        FragmentTransaction transaction = fragmentManager.beginTransaction();
 
-            handler.post(() -> {
-                Toast.makeText(DashActivity.this, "Finished Initialization.", Toast.LENGTH_SHORT).show();
-                pdLoading.dismiss();
-            });
+        Fragment currentFragment = fragmentManager.findFragmentByTag(IMAGE_PROCESSING_TAG);
+        Fragment cameraFragment = fragmentManager.findFragmentByTag(CAMERA_FRAGMENT_TAG);
+
+        if (currentFragment != null) {
+            transaction.hide(currentFragment);
+        }
+
+        if (cameraFragment != null) {
+            transaction.show(cameraFragment);
+        }
+
+        transaction.commit();
+    }
+
+    public void switchToImageProcessingFragment() {
+        FragmentManager fragmentManager = getSupportFragmentManager();
+        FragmentTransaction transaction = fragmentManager.beginTransaction();
+
+        Fragment currentFragment = fragmentManager.findFragmentByTag(CAMERA_FRAGMENT_TAG);
+        Fragment imageProcessingFragment = fragmentManager.findFragmentByTag(IMAGE_PROCESSING_TAG);
+
+        if (currentFragment != null) {
+            transaction.hide(currentFragment);
+        }
+
+        if (imageProcessingFragment != null) {
+            transaction.show(imageProcessingFragment);
+        }
+
+        transaction.commit();
+    }
+
+    private void observers(){
+        dashViewModel.getPathsReady().observe(this, ready -> {
+            if (ready != null) {
+                if (ready) {
+                    dashViewModel.fetchSettings();
+                }
+                else {
+                    // Failed, show error instead of closing
+                    Toast.makeText(
+                            this,
+                            "Unable to create feature folders.", Toast.LENGTH_LONG
+                    ).show();
+
+                    finish();
+                }
+            }
+        });
+        //Camera Launcher
+        cameraLauncher = registerForActivityResult(
+                new ActivityResultContracts.TakePicture(),
+                result -> {
+                    if (result) {
+                        Uri uri = dashViewModel.getCameraUriLiveData().getValue();
+                        if (uri!=null){ // i don't know if null check matters here but just in case
+                            onResultFound(uri);
+                        }
+                    }
+                });
+
+        //File Picker
+        filePickerLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                        onResultFound(result.getData().getData()); // same as camera
+                    }
+                });
+        // Observe camera URI
+        dashViewModel.getCameraUriLiveData().observe(this, uri -> {
+            if (uri != null) {
+                cameraLauncher.launch(uri); // launch camera with URI from repo
+            }
         });
 
-    }
-    private void fetchImageSettings()
-    {
-        Log.i(TAG, "fetchImageSettings: ");
-        LinkedHashMap<String, Double> imageSettings = utility.getImageSettings(DashActivity.this);
 
-        if (imageSettings == null)
-        {
-            Log.i(TAG, "fetchImageSettings: Null found");
-            boolean isSavedSuccessfully = utility.saveImageSettings(utility.defaultImageSettings(), DashActivity.this);
 
-            if (!isSavedSuccessfully)
-            {
-                Toast.makeText(DashActivity.this, "Unable to configure Image settings.", Toast.LENGTH_SHORT).show();
-            }
-            imageSettings = utility.defaultImageSettings();
-        }
-        try
-        {
-            roi_identify = imageSettings.get("identify_roi") == 1d;
 
-            boolean odAssistSettings = imageSettings.get("od_dl_assists") == 1d;
-            if (odAssistSettings != od_dl_assists)
-            {
-                od_dl_assists = odAssistSettings;
 
-                if (imagesSavedToBeDeletedFromStorage.containsKey("opticCircleMask")) // removes the
-                {
-                    LinkedHashMap<String, String> tempDelete= new LinkedHashMap<>();
-                    tempDelete.put("opticCircleMask", imagesSavedToBeDeletedFromStorage.get("opticCircleMask"));
-                    tempDelete.put("opticCenterMask", imagesSavedToBeDeletedFromStorage.get("opticCenterMask"));
-                    utility.deleteSavedImage(tempDelete);
+        dashViewModel.getProcessingState().observe(this, state-> {
 
-                    imagesSavedToBeDeletedFromStorage.remove("opticCircleMask");
-                    imagesSavedToBeDeletedFromStorage.remove("opticCenterMask");
+            switch (state) {
+                case ProcessingState.CurrentProgress currentProgress -> progressStatusUpdateText(
+                        currentProgress.getTitle(),
+                        currentProgress.getMessage(),
+                        currentProgress.getPercentage(),
+                        currentProgress.getHideEnabled()
+                );
+                case ProcessingState.Issues issues -> {
+                    boolean issueHideEnabled = dashViewModel.getIssuesHideEnabled();
+
+                    List<String> issueList = issues.getFailedModules();
+
+                    if (issueList.size() > 1) {
+
+                        activityDashBinding.processStatusLinearLayout.requestFocus();
+
+                        ErrorListDialog errorListDialog = new ErrorListDialog(
+                                this, issueList
+                        );
+
+                        activityDashBinding.processStatusLinearLayout.setOnClickListener(
+                                v -> errorListDialog.show()
+                        );
+
+
+                        progressStatusUpdateText(
+                                "Multiple errors occurred!",
+                                "Click to see details.",
+                                -1,
+                                issueHideEnabled
+                        );
+
+                    } else if (issueList.size() == 1) {
+                        activityDashBinding.processStatusLinearLayout.requestFocus();
+
+                        progressStatusUpdateText(
+                                "An error occurred!",
+                                issueList.get(0),
+                                -1,
+                                issueHideEnabled
+                        );
+                    }
                 }
-
+                case ProcessingState.CompletedProgress completedProgress ->
+                        progressStatusUpdateText(
+                                completedProgress.getTitle(),
+                                null,
+                                100,
+                                dashViewModel.getCompletedHideEnabled()
+                        );
+                default -> {
+                }
             }
-            resize_value = imageSettings.get("image_resize");
-        }
-        catch (NullPointerException e)
-        {
-            Log.i(TAG, "fetchImageSettings: "+e);
-        }
+        });
     }
 
     @Override
     public void onDestroy() {
-        utility.deleteSavedImage(imagesSavedToBeDeletedFromStorage);
+        //TODO() utility.deleteSavedImage(imagesSavedToBeDeletedFromStorage);
         super.onDestroy();
     }
     @Override
     public void onResume()
     {
         super.onResume();
-        fetchImageSettings();
+        dashViewModel.fetchSettings(); //TODO() verify works
     }
-    private void processButtonPressed()
-    {
-        if (!checkboxSeg.isChecked() && !checkboxOD.isChecked() && !checkboxLesion.isChecked())
-        {
-            AlertDialog.Builder builder = new AlertDialog.Builder(this);
-            builder.setMessage("Select at least one option!")
-                    .setCancelable(false)
-                    .setPositiveButton("OK", (dialog, id) -> {
 
-                    });
-            AlertDialog alert = builder.create();
-            alert.show();
-
-            return;
-        }
-
-        showProcessedImagesLayout.removeAllViews();
-        processCompleteStatus.setVisibility(View.GONE);
-        processCompleteStatus.setText(null);
-        processImageInformationLinearLayout.setVisibility(View.VISIBLE);
-        processImageInformationLinearLayout.setEnabled(true);
-        ExecuteInBackground();
-    }
-    private void deactivateImageLayout()
-    {
-        if (processImageLinearLayout.isEnabled())
-        {
-            utility.deleteSavedImage(imagesSavedToBeDeletedFromStorage);
-            imagesSavedToBeDeletedFromStorage = new LinkedHashMap<>();
-
-            processImageLinearLayout.setVisibility(View.GONE);
-            processImageInformationLinearLayout.setVisibility(View.GONE);
-            imageView.setVisibility(View.GONE);
-            processImageButton.setVisibility(View.GONE);
-            fileNameText.setVisibility(View.GONE);
-            checkboxSeg.setVisibility(View.GONE);
-            checkboxOD.setVisibility(View.GONE);
-            checkboxLesion.setVisibility(View.GONE);
-            fileNameText.setVisibility(View.GONE);
-            processCompleteStatus.setVisibility(View.GONE);
-
-            processImageLinearLayout.setEnabled(false);
-            processImageInformationLinearLayout.setEnabled(false);
-            imageView.setEnabled(false);
-            processImageButton.setEnabled(false);
-            checkboxSeg.setEnabled(false);
-            checkboxOD.setEnabled(false);
-            checkboxLesion.setEnabled(false);
-            checkboxSeg.setChecked(false);
-            checkboxOD.setChecked(false);
-            checkboxLesion.setChecked(false);
-            fileNameText.setText(null);
-            processCompleteStatus.setText(null);
-            //currentBitmapImage = null;
-            showProcessedImagesLayout.removeAllViews();
-        }
-    }
-    private void activateImageLayout()
-    {
-        if (!processImageLinearLayout.isEnabled())
-        {
-            processImageLinearLayout.setEnabled(true);
-            imageView.setEnabled(true);
-            processImageButton.setEnabled(true);
-            checkboxSeg.setEnabled(true);
-            checkboxOD.setEnabled(true);
-            checkboxLesion.setEnabled(true);
-            processCompleteStatus.setText(null);
-
-            processImageLinearLayout.setVisibility(View.VISIBLE);
-            fileNameText.setVisibility(View.VISIBLE);
-            checkboxSeg.setVisibility(View.VISIBLE);
-            checkboxOD.setVisibility(View.VISIBLE);
-            checkboxLesion.setVisibility(View.VISIBLE);
-            imageView.setVisibility(View.VISIBLE);
-            processImageButton.setVisibility(View.VISIBLE);
-            fileNameText.setVisibility(View.VISIBLE);
-            processCompleteStatus.setVisibility(View.VISIBLE);
-        }
-    }
-    private void initActivityCameraLauncher()
-    {
-
-        File directory = new File(this.getFilesDir(), "MyRiaCaptured");
-        if (!directory.exists())
-        {
-            boolean isOk = directory.mkdirs();
-            if(!isOk)
-            {
-                Toast.makeText(DashActivity.this, "Unable to create directory to save image.", Toast.LENGTH_SHORT).show();
-            }
-        }
-        File save_path = new File(directory,"last_captured.png");
-
-        Uri uri = FileProvider.getUriForFile(DashActivity.this, getApplicationContext().getPackageName()+".provider", save_path);
-
-        ActivityResultLauncher<Uri> onTakeImageActivityResult = registerForActivityResult(
-                new ActivityResultContracts.TakePicture(),
-                result -> {
-                    if (result)
-                    {
-                        onResultFound(uri);
-                    }
-                });
-
-        cameraButton.setOnClickListener(view -> onTakeImageActivityResult.launch(uri));
-    }
-    private void initActivityFileExplorerLauncher()
-    {
-        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-        intent.setType("image/*");
-
-        ActivityResultLauncher<Intent> onChooseImageActivityResult = registerForActivityResult(
-                new ActivityResultContracts.StartActivityForResult(),
-                result -> {
-
-                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null)
-                    {
-                        // There are no request codes
-                        onResultFound(result.getData().getData());
-                    }
-                    else
-                    {
-                        Log.i(TAG, "resultCode: " + result.getResultCode());
-                        //Toast.makeText(DashActivity.this, "Something went wrong selecting image.", Toast.LENGTH_SHORT).show();
-                    }
-                });
-        chooseImageButton.setOnClickListener(
-                v -> onChooseImageActivityResult.launch(intent)
-        );
-
-    }
     private void onResultFound(Uri uri) {
-        deactivateImageLayout();
-
-        ProgressDialog pdLoading = new ProgressDialog(DashActivity.this);
-
-        pdLoading.setMessage("\tLoading Image...");
-        pdLoading.setCancelable(false);
-        pdLoading.show();
-
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        Handler handler = new Handler(Looper.getMainLooper());
-
-        executor.execute(() -> {
-            //Run in background
-            String path = utility.copyFileToInternalStorage(DashActivity.this, uri, "ChosenImageTemp");
-            Bitmap currentBitmapImage = null;
-            try
-            {
-                String[] fileNameSplit = utility.getFileName(path).split("\\.") ;
-
-                if (fileNameSplit[fileNameSplit.length-1].equals("tiff") || fileNameSplit[fileNameSplit.length-1].equals("tif"))
-                {
-                    currentBitmapImage = TiffBitmapFactory.decodeFile(new File(path));
-                }
-                else
-                {
-                    currentBitmapImage = BitmapFactory.decodeFile(path); //.decodeStream(parcelFileDescriptor);
-                }
-                Log.i(TAG, "onResultFound: " + path);
-
-                LinkedHashMap<String, String> tempDelete = new LinkedHashMap<>();
-                tempDelete.put("ChosenImageTemp", path);
-
-                utility.deleteSavedImage(tempDelete);
-                tempDelete.clear();
-            }
-            catch (Exception e)
-            {
-                e.printStackTrace();
-            }
-
-            if (currentBitmapImage != null)
-            {
-
-                if (resize_value != 1.0) //resizes if user sets the image size settings to less than 1
-                {
-                    handler.post(() -> pdLoading.setMessage("\tLoading Image...\n\tResizing."));
-                    currentBitmapImage = utility.resizedBitmap(currentBitmapImage, resize_value);
-                }
-
-                if (roi_identify)
-                {
-                    handler.post(() -> pdLoading.setMessage("\tLoading Image...\n\tTrying to extract retinal region."));
-                    PyObject image_roi = pyMain.callAttr("identify_roi", (Object) utility.getByteArrayImageFromBitmap(currentBitmapImage));
-
-                    if (image_roi != null)
-                    {
-                        handler.post(() -> pdLoading.setMessage("\tLoading Image...\n\tRegion of interest identified."));
-                        currentBitmapImage = utility.byteArrayToBitMap(image_roi.toJava(byte[].class));
-
-                    }
-                    else
-                    {
-                        handler.post(() -> pdLoading.setMessage("\tLoading Image...\n\tFailed to identify region of interest."));
-                    }
-                }
-                else
-                {
-                    handler.post(() -> pdLoading.setMessage("\tLoading Image...\n\tImage loaded. Initializing."));
-                    pyMain.callAttr("setFundus", (Object) utility.getByteArrayImageFromBitmap(currentBitmapImage));
-                }
-                originalImageSavePath   = utility.saveToInternalStorage(currentBitmapImage,
-                        "originalImage",
-                        DashActivity.this);
-                imagesSavedToBeDeletedFromStorage.put("originalImage", originalImageSavePath);
-            }
-
-            Bitmap finalCurrentBitmapImage = currentBitmapImage;
-            handler.post(() -> {
-                //Run in UI Thread
-                if (finalCurrentBitmapImage != null)
-                {
-                    fileNameText.setText(utility.getFileName(path));
-
-                    Glide.with(this)
-                            .load(utility.resizedBitmap(finalCurrentBitmapImage, 0.5))
-                            //.apply(new RequestOptions().centerCrop())
-                            .into(imageView);
-
-                    imageView.setOnClickListener(v-> {
-                        if (SystemClock.elapsedRealtime() - viewImageLastClickTime < 1000){
-                            return;
-                        }
-                        viewImageLastClickTime = SystemClock.elapsedRealtime();
-                        viewFullScreenImage(new LinkedHashMap<>());
-                    });
-                    activateImageLayout();
-                }
-                else
-                {
-                    Toast.makeText(DashActivity.this, "Sorry. Unable to load image.", Toast.LENGTH_SHORT).show();
-                }
-                pdLoading.dismiss();
-            });
+        showProgressStatusView(() -> {
+            Log.i(TAG, "Fade-in finished, now starting next operation...");
+            dashViewModel.loadAndPreprocessChosenImage(uri);
         });
     }
-    private void viewFullScreenImage (LinkedHashMap<String, String> processedOutputs)
-    {
+
+    private void viewFullScreenImage (LinkedHashMap<String, String> processedOutputs) {
+
         Intent intent = new Intent(this, ViewImage.class);
         Bundle bundle = new Bundle();
 
         bundle.putSerializable("image_hashmap", processedOutputs);
+        intent.putExtra("originalImage", dashViewModel.getOriginalImagePath()); //TODO()
 
-        intent.putExtra("originalImage", originalImageSavePath);
         intent.putExtras(bundle);
 
         startActivity(intent);
     }
-    private void statsAndVibrateDevice(Long oldTime)
-    {
-        Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+    private void progressStatusUpdateText(
+            String mainProcessText,
+            @Nullable String subProcessText,
+            float percentage,
+            boolean enableHide
+    ) {
+        resetHandler.removeCallbacks(resetRunnable);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            v.vibrate(VibrationEffect.createOneShot(200, VibrationEffect.DEFAULT_AMPLITUDE));
+        if (percentage < 0) {
+            activityDashBinding.progressPercentage.setText(null);
+            activityDashBinding.linearProgressStatus.setProgress(0);
+
+            activityDashBinding.progressPercentage.setVisibility(View.INVISIBLE);
+            activityDashBinding.linearProgressStatus.setVisibility(View.INVISIBLE);
         }
-        else
-        {
-            v.vibrate(200);
+        else {
+            activityDashBinding.progressPercentage.setText(
+                    getResources().getString(
+                            R.string.progress_percentage,
+                            percentage
+                    ));
+
+            activityDashBinding.linearProgressStatus.setProgress((int) percentage);
+        }
+        if (!mainProcessText.isBlank()) {
+            AnimationHelpers.INSTANCE.animateTextRoll(
+                    activityDashBinding.processStatus,
+                    mainProcessText,
+                    20
+            );
         }
 
-        long seconds = TimeUnit.MILLISECONDS.toSeconds((System.nanoTime() - oldTime) / 1000000);
+        if (subProcessText == null) {
+            activityDashBinding.processProgressStatus.setVisibility(View.INVISIBLE);
+        }
+        else if (!subProcessText.isBlank()) {
+            activityDashBinding.processProgressStatus.setVisibility(View.VISIBLE);
+            AnimationHelpers.INSTANCE.animateTextRoll(
+                    activityDashBinding.processProgressStatus,
+                    subProcessText,
+                    50
+            );
+        }
+        if (enableHide) {
+            resetHandler.postDelayed(resetRunnable, 6000);
+        } else {
+            resetHandler.removeCallbacks(resetRunnable);
+        }
+    }
+    private void resetProgressStatusView(){
 
-        Toast.makeText(DashActivity.this, "Process Completed. Took " + seconds + " seconds.", Toast.LENGTH_SHORT).show();
+        activityDashBinding.processStatusLinearLayout.clearFocus();
+        activityDashBinding.processStatusLinearLayout.setOnClickListener(null);
+
+        activityDashBinding.processStatus.setText(null);
+        activityDashBinding.processStatus.setVisibility(View.VISIBLE);
+
+        activityDashBinding.processProgressStatus.setText(null);
+        activityDashBinding.processProgressStatus.setVisibility(View.VISIBLE);
+
+        activityDashBinding.linearProgressStatus.setProgress(0);
+        activityDashBinding.linearProgressStatus.setVisibility(View.VISIBLE);
+
+        activityDashBinding.progressPercentage.setText(null);
+        activityDashBinding.progressPercentage.setVisibility(View.VISIBLE);
+
     }
 
-    private void ExecuteInBackground()
-    {
-        //UI handle Before background task
-        ProgressDialog pdLoading = new ProgressDialog(DashActivity.this);
 
-        pdLoading.setMessage("\tExtracting...\n\tThis may take some time.");
-        pdLoading.setCancelable(false);
-        pdLoading.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        pdLoading.show();
+    //ANIMATION
 
-        Long startTime = System.nanoTime();
+    private void resetProgressStatusFadeOut() {
 
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        Handler handler = new Handler(Looper.getMainLooper());
+        Animation fadeOut = AnimationUtils.loadAnimation(
+                activityDashBinding.linearProgressStatus.getContext(), R.anim.fade_out);
 
-        boolean odOption     = checkboxOD.isChecked();
-        boolean segOption    = checkboxSeg.isChecked();
-        boolean lesionOption = checkboxLesion.isChecked();
+        activityDashBinding.linearProgressStatus.startAnimation(fadeOut);
 
-        executor.execute(() -> {
-            //Backend operation
-            ProcessHandler processHandler = new ProcessHandler(pyMain, imagesSavedToBeDeletedFromStorage, od_dl_assists,DashActivity.this);
+        fadeOut.setAnimationListener(new Animation.AnimationListener() {
 
-            if (segOption)
-            {
-                handler.post(() -> pdLoading.setMessage("\tExtracting...\n\tBlood Vessels"));
-                processHandler.performTask("apply_RBV_seg","bloodVesselMask");
+            @Override public void onAnimationStart(Animation animation) { }
+            @Override public void onAnimationRepeat(Animation animation) { }
+
+            @Override public void onAnimationEnd(Animation animation) {
+                resetProgressStatusView();
             }
-            if (odOption)
-            {
-                handler.post(() -> pdLoading.setMessage("\tExtracting...\n\tOD center and radius."+ (od_dl_assists ? "\n\t(using DL Assists)" : "")));
-                processHandler.performTask("apply_OD_Loc","opticCircleMask");
-            }
-            if (lesionOption)
-            {
-                handler.post(() -> pdLoading.setMessage("\tExtracting...\n\tDiabetic Retinopathy Lesions"));
-                processHandler.performTask("apply_lesion_seg","lesion_output_0");
-            }
-            handler.post(() -> {
-                //UI Thread work here
-
-                for (Map.Entry<String, Bitmap> pair : processHandler.getProcessedOutputs().entrySet())
-                {
-                    Log.i(TAG, pair.getKey());
-                    ScalableImageView img = new ScalableImageView(DashActivity.this);
-
-                    RelativeLayout.LayoutParams layoutParams = new RelativeLayout.LayoutParams(
-                            RelativeLayout.LayoutParams.MATCH_PARENT,
-                            RelativeLayout.LayoutParams.MATCH_PARENT);
-
-                    layoutParams.setMargins(10, 10, 10, 10);
-                    img.setLayoutParams(layoutParams);
-
-                    img.setImageBitmap(utility.resizedBitmap(pair.getValue(), .50));
-                    showProcessedImagesLayout.addView(img);
-                }
-
-                showProcessedImagesLayout.setOnClickListener(v-> {
-
-                    if (SystemClock.elapsedRealtime() - viewImageLastClickTime < 1000){
-                        return;
-                    }
-                    viewImageLastClickTime = SystemClock.elapsedRealtime();
-                    viewFullScreenImage(processHandler.imageIDAndSavePath());
-                });
-
-                processImageInformationLinearLayout.setVisibility(View.VISIBLE);
-                processCompleteStatus.setVisibility(View.VISIBLE);
-
-                processImageInformationLinearLayout.setEnabled(true);
-                processCompleteStatus.setText(R.string.process_complete);
-
-                Log.i(TAG, "ExecuteInBackground: "+ imagesSavedToBeDeletedFromStorage.toString());
-
-                processHandler.getProcessedOutputs().clear();
-                statsAndVibrateDevice(startTime);
-                pdLoading.dismiss();
-
-            });
         });
+    }
+    private void showProgressStatusView(Runnable onFadeInComplete) {
+
+        resetProgressStatusView();
+
+        activityDashBinding.processStatusLinearLayout.setVisibility(View.VISIBLE);
+
+        Animation fadeIn = AnimationUtils.loadAnimation(this, R.anim.fade_in);
+        activityDashBinding.processStatusLinearLayout.startAnimation(fadeIn);
+
+        fadeIn.setAnimationListener(new Animation.AnimationListener() {
+            @Override public void onAnimationStart(Animation animation) { }
+            @Override public void onAnimationRepeat(Animation animation) { }
+
+            @Override public void onAnimationEnd(Animation animation) {
+                if (onFadeInComplete != null) {
+                    onFadeInComplete.run();
+                }
+            }
+        });
+    }
+
+    private void statsAndVibrateDevice(Boolean vibrationEnabled) {
+        if (vibrationEnabled) {
+            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            v.vibrate(VibrationEffect.createOneShot(
+                    200,
+                    VibrationEffect.DEFAULT_AMPLITUDE
+            ));
+        }
     }
 }

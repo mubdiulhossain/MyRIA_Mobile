@@ -4,8 +4,6 @@ import android.app.AlertDialog;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.View;
-import android.widget.CheckBox;
-import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -14,6 +12,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.cardview.widget.CardView;
 
+import com.mubdiul.myriamobile.databinding.SettingsActivityBinding;
 import com.mubdiul.myriamobile.utility.Utility;
 
 import java.util.LinkedHashMap;
@@ -24,37 +23,19 @@ import yuku.ambilwarna.AmbilWarnaDialog;
 public class SettingsActivity extends AppCompatActivity {
 
     //private final String TAG = "SettingsActivity";
-
-    private LinearLayout maskColorSettingsLinearLayout;
     private LinkedHashMap<String, String> textViewIdAndNames;
     private LinkedHashMap<String, Integer> colorValues;
-
     private LinkedHashMap<String, Double> imageSettings;
-
-    SeekBar seekBarResizeSetting;
-    TextView textViewResizeSeekLabel;
-
-    CheckBox identifyROICheckbox;
-    CheckBox odDLAssistCheckBox;
     private Utility utility;
+
+    private SettingsActivityBinding settingsActivityBinding;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.settings_activity);
+        settingsActivityBinding = SettingsActivityBinding.inflate(getLayoutInflater());
 
-        maskColorSettingsLinearLayout = findViewById(R.id.maskColorSettingsLinearLayout);
-
-        ImageButton backArrowButton = findViewById(R.id.backArrowButton);
-        ImageButton colorResetButton = findViewById(R.id.colorResetButton);
-        ImageButton imageSettingResetButton = findViewById(R.id.resetImageSettingsButton);
-
-        identifyROICheckbox = findViewById(R.id.identifyROICheckbox);
-        odDLAssistCheckBox  = findViewById(R.id.odDLAssistCheckBox);
-
-        textViewResizeSeekLabel = findViewById(R.id.textViewResizeSeekLabel);
-
-        seekBarResizeSetting = findViewById(R.id.seekBarResizeSetting);
+        setContentView(settingsActivityBinding.getRoot());
 
         utility = new Utility();
 
@@ -66,17 +47,18 @@ public class SettingsActivity extends AppCompatActivity {
 
         initMaskColorSettingLayout();
 
-        backArrowButton.setOnClickListener(view -> {
-            onBackPressed();
+        settingsActivityBinding.toolbar.setNavigationOnClickListener(view -> {
+            getOnBackPressedDispatcher().onBackPressed();
         });
 
-        colorResetButton.setOnClickListener(view -> initDefaultMaskColorView());
-        imageSettingResetButton.setOnClickListener(view -> initDefaultImageSettings());
+        settingsActivityBinding.colorResetButton.setOnClickListener(view -> initDefaultMaskColorView());
+        settingsActivityBinding.resetImageSettingsButton.setOnClickListener(view -> initDefaultImageSettings());
 
         initImageSettingsView();
         imageSettingUpdates();
 
     }
+
     @Override
     public void onBackPressed()
     {
@@ -92,24 +74,24 @@ public class SettingsActivity extends AppCompatActivity {
     }
     private void initImageSettingsView()
     {
-        identifyROICheckbox.setChecked(imageSettings.get("identify_roi") == 1d);
-        odDLAssistCheckBox.setChecked(imageSettings.get("od_dl_assists") == 1d);
+        settingsActivityBinding.identifyROICheckbox.setChecked(imageSettings.get("identify_roi") == 1d);
+        settingsActivityBinding.odDLAssistCheckBox.setChecked(imageSettings.get("od_dl_assists") == 1d);
 
         int resize_value = (int) ((imageSettings.get("image_resize"))*100);
-        seekBarResizeSetting.setProgress(resize_value-25);
-        textViewResizeSeekLabel.setText((resize_value)+"%");
+        settingsActivityBinding.seekBarResizeSetting.setProgress(resize_value-25);
+        settingsActivityBinding.textViewResizeSeekLabel.setText((resize_value)+"%");
     }
     private void imageSettingUpdates()
     {
-        identifyROICheckbox.setOnCheckedChangeListener((compoundButton, b) -> {
+        settingsActivityBinding.identifyROICheckbox.setOnCheckedChangeListener((compoundButton, b) -> {
             imageSettings.put("identify_roi", (b ? 1d : 0d));
         });
 
-        odDLAssistCheckBox.setOnCheckedChangeListener((compoundButton, b) -> {
+        settingsActivityBinding.odDLAssistCheckBox.setOnCheckedChangeListener((compoundButton, b) -> {
             imageSettings.put("od_dl_assists", (b ? 1d : 0d));
         });
 
-        seekBarResizeSetting.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        settingsActivityBinding.seekBarResizeSetting.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
 
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {
@@ -127,7 +109,7 @@ public class SettingsActivity extends AppCompatActivity {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress,boolean fromUser) {
                 // TODO Auto-generated method stub
-                textViewResizeSeekLabel.setText((progress+25)+"%");
+                settingsActivityBinding.textViewResizeSeekLabel.setText((progress+25)+"%");
             }
         });
     }
@@ -137,7 +119,7 @@ public class SettingsActivity extends AppCompatActivity {
         builder.setMessage("Reset Mask to default?")
                 .setCancelable(true)
                 .setPositiveButton("Yes", (dialog, id) -> {
-                    maskColorSettingsLinearLayout.removeAllViews();
+                    settingsActivityBinding.maskColorSettingsLinearLayout.removeAllViews();
                     colorValues = utility.defaultMaskColorCodes();
                     initMaskColorSettingLayout();
                 })
@@ -237,7 +219,7 @@ public class SettingsActivity extends AppCompatActivity {
 
             colorMaskInfoLayout.addView(maskColorPicker);
 
-            maskColorSettingsLinearLayout.addView(colorMaskInfoLayout);
+            settingsActivityBinding.maskColorSettingsLinearLayout.addView(colorMaskInfoLayout);
 
             View view = new View(SettingsActivity.this);
 
@@ -246,9 +228,9 @@ public class SettingsActivity extends AppCompatActivity {
                     1);
 
             view.setLayoutParams(viewParam);
-            view.setBackgroundColor(getResources().getColor(R.color.dark_gray));
+            //view.setBackgroundColor(getResources().getColor(R.color.dark_gray));
 
-            maskColorSettingsLinearLayout.addView(view);
+            settingsActivityBinding.maskColorSettingsLinearLayout.addView(view);
         }
     }
     private void showColorPickerDialog(View view, Integer defaultColor)

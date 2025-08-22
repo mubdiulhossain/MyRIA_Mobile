@@ -23,10 +23,10 @@ import cv2
 import math
 import Tools.preprocess_bc as pp
 import Tools.filters as filters
-import matplotlib.pyplot as plt
+#import matplotlib.pyplot as plt
 import parameter_estimation.parameter_est_AA as pa
 from skimage.filters import frangi
-from PIL import Image
+#from PIL import Image
 
 def BCOSFIRE(img_processed, mask, symmfilter = None, asymmfilter = None):
 	## Model configuration
@@ -68,11 +68,27 @@ def BCOSFIRE(img_processed, mask, symmfilter = None, asymmfilter = None):
 
 	return resp
 
-def runProcess(img_rgb, fov = 45):
+#filter_to_use = {"AUTO", "DRIVE", "STARE", "HRF"}
+#threshold_method = {"AUTO", "ISODATA", "OTSU", "ADAPTIVE"}
+
+def runProcess(img_rgb, fov = 45, filter_to_use = "AUTO", threshold_method = "ISODATA"): 
 
 	img_rgb, preprcessedImage, bigmask, fovWidth = pp.preprocess2(img_rgb, threshold_offset = 0.5)
 
-	symmfilter, asymmfilter, sigma = configFilter(fovWidth, fov)
+	if filter_to_use == "DRIVE":
+		symmfilter, asymmfilter, sigma = configDRIVEFilter()
+
+	elif filter_to_use == "STARE":
+		symmfilter, asymmfilter, sigma = configSTAREFilter()
+
+	elif filter_to_use == "HRF":
+		symmfilter, asymmfilter, sigma = configFilter(fovWidth, fov)
+
+	elif filter_to_use == "AUTO":
+		symmfilter, asymmfilter, sigma = configFilter(fovWidth, fov)
+
+	else:
+		raise ValueError(f"Invalid 'filter_to_use' value : {filter_to_use}")
 	#symmfilter, asymmfilter, sigma = configDRIVEFilter()
 	#symmfilter, asymmfilter, sigma = configSTAREFilter()
 	
@@ -94,9 +110,7 @@ def runProcess(img_rgb, fov = 45):
 def post_processing(resp, min_size = 0):
 
 	resp  = cv2.normalize(src=resp,	 dst=None, alpha=0, beta=255, norm_type=cv2.NORM_MINMAX, dtype=cv2.CV_8U)
-
 	thso  = filters.isodata(resp)
-
 	segresp = (np.where(resp > thso, 255, 0)).astype(np.uint8)
 
 

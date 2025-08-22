@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:maxHeight="400dp"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    tools:context=".fragments.ImageProcessingFragment"
+    android:id="@+id/processImageLayout"
+    app:cardElevation="10dp"
+    android:layout_marginBottom="10dp"
+    android:clickable="false"
+    android:focusable="false">
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:padding="20dp">
+
+        <FrameLayout
+            android:id="@+id/imageContainerFrameLayout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent">
+
+            <ImageView
+                android:id="@+id/imageViewOriginal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:adjustViewBounds="true"
+                android:scaleType="fitCenter"
+                android:src="@drawable/splash_screen"
+                android:contentDescription="@string/fundus_image"
+                android:layout_gravity="center"
+                android:maxHeight="250dp"
+                android:maxWidth="250dp"/>
+
+            <ImageView
+                android:id="@+id/imageViewOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:adjustViewBounds="true"
+                android:clickable="false"
+                android:focusable="false"
+                android:scaleType="fitCenter"
+                android:contentDescription="@string/fundus_overlay"
+                android:layout_gravity="center"
+                android:visibility="gone"
+                android:maxHeight="250dp"
+                android:maxWidth="250dp"/>
+
+        </FrameLayout>
+
+
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/fileNameText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="@string/fundus_image"
+            app:layout_constraintTop_toBottomOf="@id/imageContainerFrameLayout"
+            app:layout_constraintStart_toStartOf="@id/imageContainerFrameLayout"
+            app:layout_constraintEnd_toEndOf="@id/imageContainerFrameLayout"/>
+
+        <LinearLayout
+
+            android:id="@+id/chooseOptionLayout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal"
+            app:layout_constraintEnd_toEndOf="@+id/imageContainerFrameLayout"
+            app:layout_constraintStart_toStartOf="@+id/imageContainerFrameLayout"
+            app:layout_constraintTop_toBottomOf="@+id/fileNameText">
+
+            <com.google.android.material.checkbox.MaterialCheckBox
+                android:id="@+id/checkboxSeg"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/segmentation" />
+
+            <com.google.android.material.checkbox.MaterialCheckBox
+                android:id="@+id/checkboxOD"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/optic_disc" />
+
+            <com.google.android.material.checkbox.MaterialCheckBox
+                android:id="@+id/checkboxLesion"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/lesion" />
+
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/processImageButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:backgroundTint="#990C0C"
+            android:elevation="10dp"
+            android:ellipsize="middle"
+            android:enabled="true"
+            android:text="@string/process_image"
+            android:textColor="@color/white"
+            android:textStyle="bold"
+            app:layout_constraintEnd_toEndOf="@+id/chooseOptionLayout"
+            app:layout_constraintStart_toStartOf="@+id/chooseOptionLayout"
+            app:layout_constraintTop_toBottomOf="@+id/chooseOptionLayout" />
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+</com.google.android.material.card.MaterialCardView>

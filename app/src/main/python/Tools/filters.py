@@ -2,6 +2,7 @@ from skimage import measure, exposure, img_as_ubyte
 from skimage.filters import threshold_isodata, threshold_otsu
 from skimage import morphology, measure, exposure, color
 from PIL import Image, ImageOps
+from scipy.ndimage import convolve
 import math
 import numpy as np
 import cv2
@@ -73,6 +74,55 @@ def fakepad(img,mask,erosionsize = 1,iterations = 50):
 
     return img
 
+def fakepad_optimized(img, mask, erosionsize=1, iterations=50):
+    """
+    Extend masked regions in an image by iteratively averaging border pixels.
+
+    Parameters
+    ----------
+    img : 2D np.ndarray
+        Single-channel image to be padded.
+    mask : 2D np.ndarray
+        Binary mask indicating the region of interest.
+    erosionsize : int
+        Size of initial erosion to remove irregular edges.
+    iterations : int
+        Number of iterations to extend the padding.
+
+    Returns
+    -------
+    np.ndarray
+        Image with padded masked regions.
+    """
+    
+    img = img.copy()
+    binary_global = morphology.binary_erosion(mask, morphology.disk(erosionsize))
+    
+    # Precompute a 3x3 kernel for neighborhood sum
+    kernel = np.ones((3,3), dtype=np.float32)
+    
+    for _ in range(iterations):
+        # 1-pixel ring to update
+        px_to_update = np.logical_xor(morphology.binary_dilation(binary_global, morphology.disk(1)), binary_global)
+        
+        if not px_to_update.any():
+            break
+        
+        # Compute neighborhood sums for masked pixels
+        neighbor_sum = convolve(img * binary_global, kernel, mode='constant', cval=0)
+        weight_sum = convolve(binary_global.astype(np.float32), kernel, mode='constant', cval=0)
+        
+        # Avoid division by zero
+        weight_sum[weight_sum == 0] = 1
+        
+        # Update pixels in the 1-pixel ring
+        img[px_to_update] = neighbor_sum[px_to_update] / weight_sum[px_to_update]
+        
+        # Expand the mask for next iteration
+        binary_global = morphology.binary_dilation(binary_global, morphology.disk(1))
+    
+    return img
+
 def getBigimg(img, mask, lowerlimit): 
     
     #print (img.shape)
@@ -95,7 +145,6 @@ def getBigimg(img, mask, lowerlimit):
     #print (smallimg.shape)
 
     return bigimg, smallimg
-
 
 def getBigimg2(img, mask, pad_size = 0): 
     
@@ -192,3 +241,84 @@ def encodeImageToByteArray(img):
 def imageByteArrayToImage(imageBytes):
 	img = cv2.imdecode(np.frombuffer(bytes(imageBytes), np.uint8), cv2.IMREAD_UNCHANGED)
 	return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+def loadImageFromPath(imagePath):
+
+    """
+    Loads an image from a given file path.
+    Returns a NumPy array (BGR format as used by OpenCV).
+    """
+    try:
+        #image = cv2.imread(imagePath, cv2.COLOR_BGR2RGB)
+        bgr_image = cv2.imread(imagePath)
+
+        # Step 2: Convert the color space from BGR to RGB.
+        image = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2RGB)
+
+        if image is None:
+            raise FileNotFoundError(f"Image not found at {imagePath}")
+        return image
+
+    except Exception as e:
+        print(f"loadImageFromPath: Failed to load image - {e}")
+        return None
+
+def saveImageToPath(image, savePath):
+    try:
+        if not isinstance(image, np.ndarray):
+            raise ValueError("Provided image is not a NumPy array")
+
+        if image.ndim == 3 and image.shape[2] == 4: # Transparent image (RGBA) save for overlay mask
+            pil_img = Image.fromarray(image, mode='RGBA')
+            pil_img.save(savePath)
+            return True #will raise exception if fails.
+
+        elif image.ndim == 3 and image.shape[2] == 3:
+            if not cv2.imwrite(savePath, cv2.cvtColor(image, cv2.COLOR_RGB2BGR)): #OpenCV for faster save.
+                raise IOError(f"Failed to save RGB image to {savePath}")
+            return True
+
+        elif image.ndim == 2:
+            image = np.where(image > 0, 255, 0).astype(np.uint8) #ensuring mask is binary (TP=0, TN=255)
+            if not cv2.imwrite(savePath, image): #Mainly for mask save
+                raise IOError(f"Failed to save grayscale image to {savePath}")
+            return True
+        else:
+            raise ValueError(f"Unsupported image shape: {image.shape}")
+
+    except Exception as e:
+        print(f"saveImageToPath: Failed to save image - {e}")
+        return False
+
+def to_categorical(y, num_classes=None, dtype=np.float32):
+    y = np.asarray(y, dtype=int)
+    if num_classes is None:
+        num_classes = y.max() + 1
+
+    # Prepare the output array
+    shape = y.shape + (num_classes,)
+    categorical = np.zeros(shape, dtype=dtype)
+
+    # Create indices for batch, height, width, etc.
+    # Works for any number of leading dimensions
+    idx = np.indices(y.shape)
+    categorical[(*idx, y)] = 1
+    return categorical
+
+def labelVisualizeMaskOverlay(original_rgb, vector_mask, num_class, class_structures):
+    """
+    Overlay segmentation colors on the original image.
+    
+    - img: 2D array of class indices (H x W)
+    - original_rgb: original RGB image (H x W x 3)
+    - num_class: total classes including background (0)
+    - class_structures: list of dicts with 'color' key for each class
+    """
+    # Make a copy of the original image to preserve background
+    img_out = original_rgb.copy()
+
+    for i in range(1, num_class):  # skip 0, background
+        img_out[vector_mask == i] = class_structures[i]['color']
+
+    return img_out
+

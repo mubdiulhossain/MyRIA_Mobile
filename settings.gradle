@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "MyRIA Mobile"
 include ':app'
+include ':opencv'
