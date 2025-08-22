@@ -2,14 +2,11 @@ package com.mubdiul.myriamobile.models
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Bitmap
 import android.os.Build
 import android.util.Log
 import androidx.core.graphics.createBitmap
 import org.opencv.android.Utils
 import org.opencv.core.Mat
-import org.opencv.core.Size
-import org.opencv.imgproc.Imgproc
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.nnapi.NnApiDelegate
@@ -85,7 +82,7 @@ class FundusClassificationLite private constructor(
         return options
     }
 
-    fun predict(bitmap: Bitmap): FloatArray? {
+    fun predict(imageAsMat: Mat): FloatArray? {
         if (interpreter == null || isModelBusy) {
             return null
         }
@@ -96,14 +93,8 @@ class FundusClassificationLite private constructor(
         isModelBusy = true
         val startTime = System.currentTimeMillis()
 
-        val mat = Mat()
-        Utils.bitmapToMat(bitmap, mat)
-        val resizedMat = Mat()
-        val dsize = Size(inputWidth.toDouble(), inputHeight.toDouble())
-        Imgproc.resize(mat, resizedMat, dsize, 0.0, 0.0, Imgproc.INTER_AREA)
-
-        val processedBitmap = createBitmap(resizedMat.cols(), resizedMat.rows())
-        Utils.matToBitmap(resizedMat, processedBitmap)
+        val processedBitmap = createBitmap(imageAsMat.cols(), imageAsMat.rows())
+        Utils.matToBitmap(imageAsMat, processedBitmap)
 
         var tensorImage = TensorImage(DataType.UINT8)
         tensorImage.load(processedBitmap)

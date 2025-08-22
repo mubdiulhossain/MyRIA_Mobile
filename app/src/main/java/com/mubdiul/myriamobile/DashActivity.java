@@ -19,7 +19,6 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.util.ObjectsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
@@ -27,7 +26,6 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.mubdiul.myriamobile.databinding.ActivityDashBinding;
 import com.mubdiul.myriamobile.fragments.CameraFragment;
-import com.mubdiul.myriamobile.fragments.ImageProcessingFragment;
 import com.mubdiul.myriamobile.repository.FileHandlingRepository;
 import com.mubdiul.myriamobile.utility.AnimationHelpers;
 import com.mubdiul.myriamobile.utility.ErrorListDialog;
@@ -80,9 +78,9 @@ public class DashActivity extends AppCompatActivity {
         if (savedInstanceState == null) {
 
             getSupportFragmentManager().beginTransaction()
-                    .add(R.id.fragmentContainer, new ImageProcessingFragment(), IMAGE_PROCESSING_TAG)
+                    //.add(R.id.fragmentContainer, new ImageProcessingFragment(), IMAGE_PROCESSING_TAG)
                     .add(R.id.fragmentContainer, new CameraFragment(), CAMERA_FRAGMENT_TAG)
-                    .hide(ObjectsCompat.requireNonNull(getSupportFragmentManager().findFragmentByTag(CAMERA_FRAGMENT_TAG)))
+                    //.hide(ObjectsCompat.requireNonNull(getSupportFragmentManager().findFragmentByTag(CAMERA_FRAGMENT_TAG)))
                     .commitNow();
         }
 
@@ -208,10 +206,6 @@ public class DashActivity extends AppCompatActivity {
             }
         });
 
-
-
-
-
         dashViewModel.getProcessingState().observe(this, state-> {
 
             switch (state) {
@@ -267,6 +261,10 @@ public class DashActivity extends AppCompatActivity {
                 default -> {
                 }
             }
+        });
+        dashViewModel.getShowProgressEvent().observe(this, runnable -> {
+            resetProgressStatusView();
+            runnable.run();
         });
     }
 

@@ -103,11 +103,7 @@ class CameraFragment : Fragment() {
                 .build()
                 .also {
                     it.setAnalyzer(cameraExecutor) { imageProxy ->
-                        val bitmap = binding.cameraPreviewView.bitmap
-                        if (bitmap != null) {
-                            // Pass the bitmap to the ViewModel for processing
-                            viewModel.processCameraFrame(bitmap)
-                        }
+                        viewModel.processCameraFrame(imageProxy)
                         imageProxy.close()
                     }
                 }

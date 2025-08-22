@@ -42,18 +42,20 @@ class ImageProcessingFragment : Fragment() {
         // Inflate the layout using the generated binding class
         _binding = FragmentImageProcessingBinding.inflate(inflater, container, false)
 
-
-        // this button will start process the retinal image
-        binding.processImageButton.setOnClickListener { v -> processButtonPressed() }
-
         return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         // You can now access all views safely using the 'binding' property
-
+        // this button will start process the retinal image
+        binding.processImageButton.setOnClickListener ({ v -> 
+            processButtonPressed()
+            Log.i(TAG, "onViewCreated: Works")
+        })
         //TODO() file permission if needed (though it was done in MainActivity
+
+        setupObservers()
     }
 
     override fun onDestroyView() {
@@ -74,7 +76,7 @@ class ImageProcessingFragment : Fragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
 
-            viewModel.originalImageLiveData.observe(this@ImageProcessingFragment, Observer { imageData: ImageData? ->
+            viewModel.originalImageLiveData.observe(viewLifecycleOwner, Observer { imageData: ImageData? ->
 
                 AnimationHelpers.clearGlideImage(binding.imageViewOverlay)
                 if (imageData == null) { // status will be update from view model
@@ -90,7 +92,7 @@ class ImageProcessingFragment : Fragment() {
                 )
             })
 
-            viewModel.processedImageLiveData.observe(this@ImageProcessingFragment, Observer { overlayBitmap: Bitmap? ->
+            viewModel.processedImageLiveData.observe(viewLifecycleOwner, Observer { overlayBitmap: Bitmap? ->
                 if (overlayBitmap == null) { // status will be updated from view model
                     AnimationHelpers.fadeOutImage(binding.imageViewOverlay)
                     return@Observer

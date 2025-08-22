@@ -4,10 +4,12 @@ package com.mubdiul.myriamobile.view_models
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
+import androidx.camera.core.ImageProxy
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
 import com.mubdiul.myriamobile.repository.FileHandlingRepository
 import com.mubdiul.myriamobile.repository.FundusClassificationRepository
@@ -16,11 +18,19 @@ import com.mubdiul.myriamobile.repository.PythonRepository
 import com.mubdiul.myriamobile.repository.Res50UNetRepository
 import com.mubdiul.myriamobile.utility.ProcessingState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
@@ -44,8 +54,11 @@ class DashViewModel(
     private val _classificationState = MutableStateFlow<ClassificationState>(ClassificationState.Detecting)
     val classificationState: StateFlow<ClassificationState> = _classificationState
 
-    private val _showProgressEvent = Channel<() -> Unit>(Channel.BUFFERED)
-    val showProgressEvent = _showProgressEvent.receiveAsFlow()
+    private val _showProgressEvent = Channel<Runnable>(Channel.BUFFERED)
+    val showProgressEvent: LiveData<Runnable> = _showProgressEvent.receiveAsFlow().asLiveData()
+
+    private val _pathsReady = MutableLiveData<Boolean?>(null)
+    val pathsReady: MutableLiveData<Boolean?> = _pathsReady
 
     val issuesHideEnabled = false
     val completedHideEnabled = true
@@ -70,8 +83,11 @@ class DashViewModel(
     private lateinit var odMaskFolderPath: String
     private lateinit var lesionMaskFolderPath: String
     private lateinit var overlayMaskSavePath: String
-    private val _pathsReady = MutableLiveData<Boolean?>(null)
-    val pathsReady: MutableLiveData<Boolean?> = _pathsReady
+
+    private var imageProcessingJob: Job? = null
+    private var imageLoadJob: Job? = null
+
+    private val heavyTaskMutex = Mutex() // for stopping load and process coroutine together
 
     init {
         viewModelScope.launch {
@@ -96,115 +112,6 @@ class DashViewModel(
         }
     }
 
-    //Camera View
-    fun processCameraFrame(bitmap: Bitmap) {
-
-        viewModelScope.launch {
-            val prediction = FundusClassificationRepository.getFundusPrediction(bitmap)
-
-            prediction?.let {
-                val isFundus = it.roundToInt() == 1
-                _classificationState.value = ClassificationState.Result(isFundus)
-            }
-        }
-    }
-
-
-    fun fetchSettings(){
-
-        viewModelScope.launch {
-            // Loading Image Settings: this error should not occur unless a permission is changed.
-            // TODO() may need to make UI loading.
-            try {
-                val imageSettings: LinkedHashMap<String, Double>? =
-                    repositoryFile.getImageSettings()
-
-                if (imageSettings.isNullOrEmpty()) {
-                    throw IllegalStateException("Couldn't fetch image settings update.")
-                }
-
-                val odAssistSettings = (imageSettings["od_dl_assists"]) == 1.0
-
-                //TODO() this two may need to ask user to update the current image. if so add that
-                // function
-                imageResizeValue = (imageSettings["image_resize"]) ?: imageResizeValue
-                roiIdentify      = (imageSettings["identify_roi"]) == 1.0
-
-                isODSettingChanged = odAssistSettings != odDLAssists
-                odDLAssists = odAssistSettings
-
-            }
-            catch (e: Exception) {
-                Log.i(TAG, "fetchSettings: $e")
-
-                _processingState.value  = ProcessingState.Issues(
-                    listOf(e.message ?: "Unknown Error")
-                )
-            }
-            try {
-
-                val maskSettings: LinkedHashMap<String, Int>? = repositoryFile.getMaskColor()
-
-                if (maskSettings.isNullOrEmpty())
-                {
-                    throw IllegalStateException("Couldn't fetch mask update.")
-                }
-                if (lastMaskColorSettings == maskSettings) {
-                    return@launch
-                }
-
-                val isMaskSettingsUpdate = PythonRepository.updateMaskColorsInHandler(
-                    maskSettings
-                )
-                if (!isMaskSettingsUpdate) {
-                    throw IllegalStateException("Couldn't save mask for overlay.")
-                }
-
-                lastMaskColorSettings = maskSettings
-
-                //update the current overlay with new colors.
-                val overlayAbsPath = overLayMasks()
-
-                if (overlayAbsPath.isNullOrEmpty()){
-                    throw IllegalStateException("Unable to change mask color.")
-                }
-
-                val overlayBitmap = repositoryFile.loadImageFromStorage(
-                    overlayAbsPath
-                )
-                if (overlayBitmap==null) {
-                    throw IllegalStateException("Failed to load overlay image from storage")
-                }
-                _processedImageLiveData.value = overlayBitmap
-
-                _processingState.value = ProcessingState.CompletedProgress(
-                    "Mask color updated!"
-                )
-            } catch (e: Exception) {
-                Log.i(TAG, "fetchSettings: $e")
-
-                _processingState.value  = ProcessingState.Issues(
-                    listOf(e.message ?: "Unknown Error")
-                )
-            }
-        }
-    }
-
-    //TODO() don't need to generate URI every time. it will always be in captured file. same image file.
-    // so call the repo when init. once camera button pressed just send the generated URI
-    fun getCameraUri() { // this will generate an URI to the app storage. runs separately from Main.
-        viewModelScope.launch(Dispatchers.IO) {
-            val uri = repositoryFile.createCaptureFileUri()
-            _cameraUriLiveData.postValue(uri)
-        }
-    }
-
-    fun resetProgressAndStartTask(task: () -> Unit) {
-        viewModelScope.launch {
-            _showProgressEvent.send(task)
-        }
-    }
-
     /*below method is called when an image is chosen either captured or from storage, it will
     1. copy the image into app storage temporarily,
     2. generate bitmap,
@@ -213,141 +120,144 @@ class DashViewModel(
     5. finally update UI with preprocessed bitmap or any errors.*/
     fun loadAndPreprocessChosenImage(uri: Uri){
         // most of the error handling are redundant to ensure app won't crash
-        viewModelScope.launch {
-            val listOfIssues = mutableListOf<String>()
+        imageLoadJob = viewModelScope.launch {
 
-            try {
+            heavyTaskMutex.withLock {
+                val listOfIssues = mutableListOf<String>()
 
-                val thisProcessCount = 5
-                val totalProcesses = thisProcessCount +
-                        (if (imageResizeValue != 1.0) 1 else 0 ) +
-                        (if (roiIdentify) 1 else 0)
+                try {
 
-                var stepProcess = 1 // easier with index 1 instead of 0
+                    val thisProcessCount = 5
+                    val totalProcesses = thisProcessCount +
+                            (if (imageResizeValue != 1.0) 1 else 0 ) +
+                            (if (roiIdentify) 1 else 0)
 
-                updateProgressStatus(
-                    "Loading image...",
-                    "Reading chosen image.",
-                    stepProcess,
-                    totalProcesses
-                )
+                    var stepProcess = 1 // easier with index 1 instead of 0
 
-                val path = repositoryFile.copyFileToInternalStorage(
-                    uri, 
-                    "ChosenImageTemp", 
-                    "original_image.png" //TODO() use a variable for consistency
-                )
-
-                if (path==null) {
-                    throw IllegalStateException("Invalid image path. $path")
-                }
-
-                stepProcess++
-                updateProgressStatus(
-                    "",
-                    "Initializing image in Android-Python Handler.",
-                    stepProcess,
-                    totalProcesses
-                )
-                // Sets the actual self.fundus_image inside APH to whatever valid
-                // image path is provided. we will use this self.fundus_image for processing.
-                val isSetSuccess = PythonRepository.setFundus(path)
-
-                if (!isSetSuccess) {
-                    throw IllegalStateException(
-                        "Unable to initializing image in Android-Python Handler."
-                    )
-                }
-
-                if (imageResizeValue != 1.0) {
-
-                    stepProcess++
                     updateProgressStatus(
-                        "",
-                        "Resizing image",
+                        "Loading image...",
+                        "Reading chosen image.",
                         stepProcess,
                         totalProcesses
                     )
 
-                    val isSuccess = PythonRepository.resizeImage(imageResizeValue)
+                    val path = repositoryFile.copyFileToInternalStorage(
+                        uri,
+                        "ChosenImageTemp",
+                        "original_image.png" //TODO() use a variable for consistency
+                    )
 
-                    if (!isSuccess) {
-                        listOfIssues.add("Failed to resize image.")
+                    if (path==null) {
+                        throw IllegalStateException("Invalid image path. $path")
                     }
-                }
-                if (roiIdentify) {
 
                     stepProcess++
                     updateProgressStatus(
                         "",
-                        "Identifying Region of Interest.",
+                        "Initializing image in Android-Python Handler.",
+                        stepProcess,
+                        totalProcesses
+                    )
+                    // Sets the actual self.fundus_image inside APH to whatever valid
+                    // image path is provided. we will use this self.fundus_image for processing.
+                    val isSetSuccess = PythonRepository.setFundus(path)
+
+                    if (!isSetSuccess) {
+                        throw IllegalStateException(
+                            "Unable to initializing image in Android-Python Handler."
+                        )
+                    }
+
+                    if (imageResizeValue != 1.0) {
+
+                        stepProcess++
+                        updateProgressStatus(
+                            "",
+                            "Resizing image",
+                            stepProcess,
+                            totalProcesses
+                        )
+
+                        val isSuccess = PythonRepository.resizeImage(imageResizeValue)
+
+                        if (!isSuccess) {
+                            listOfIssues.add("Failed to resize image.")
+                        }
+                    }
+                    if (roiIdentify) {
+
+                        stepProcess++
+                        updateProgressStatus(
+                            "",
+                            "Identifying Region of Interest.",
+                            stepProcess,
+                            totalProcesses
+                        )
+
+                        val isROISuccess = PythonRepository.identifyROI()
+
+                        if (!isROISuccess) {
+                            listOfIssues.add("Failed to identify ROI.")
+                        }
+                    }
+
+                    stepProcess++
+                    updateProgressStatus(
+                        "",
+                        "Saving pre-processed image.",
+                        stepProcess,
+                        totalProcesses
+                    )
+                    val isSaveSuccess = PythonRepository.saveCurrentAPHImage(path)
+
+                    if (!isSaveSuccess) {
+                        throw IllegalStateException("Unable to save in Android-Python Handler.")
+                    }
+                    stepProcess++
+                    updateProgressStatus(
+                        "",
+                        "Loading pre-processed image.",
                         stepProcess,
                         totalProcesses
                     )
 
-                    val isROISuccess = PythonRepository.identifyROI()
-
-                    if (!isROISuccess) {
-                        listOfIssues.add("Failed to identify ROI.")
-                    }
-                }
-
-                stepProcess++
-                updateProgressStatus(
-                    "",
-                    "Saving pre-processed image.",
-                    stepProcess,
-                    totalProcesses
-                )
-                val isSaveSuccess = PythonRepository.saveCurrentAPHImage(path)
-
-                if (!isSaveSuccess) {
-                    throw IllegalStateException("Unable to save in Android-Python Handler.")
-                }
-                stepProcess++
-                updateProgressStatus(
-                    "",
-                    "Loading pre-processed image.",
-                    stepProcess,
-                    totalProcesses
-                )
-
-                val originalBitmap = repositoryFile.loadImageFromStorage(
-                    path
-                )
-                if (originalBitmap==null) {
-                    throw IllegalStateException("Failed to load image from app storage")
-                }
-                val imageName = repositoryFile.getFileName(uri) ?: "Image"
-                _processingState.value = ProcessingState.CompletedProgress(
-                    "Done loading."
-                )
-
-                _originalImageLiveData.postValue(
-                    ImageData(
-                        originalBitmap,
-                        imageName
+                    val originalBitmap = repositoryFile.loadImageFromStorage(
+                        path
                     )
-                )
+                    if (originalBitmap==null) {
+                        throw IllegalStateException("Failed to load image from app storage")
+                    }
+                    val imageName = repositoryFile.getFileName(uri) ?: "Image"
+                    _processingState.value = ProcessingState.CompletedProgress(
+                        "Done loading."
+                    )
 
-                originalImagePath = path
+                    _originalImageLiveData.postValue(
+                        ImageData(
+                            originalBitmap,
+                            imageName
+                        )
+                    )
 
-                allProcessedMaskPathsSoFar.clear()
-                currentProcessedMaskPaths.clear()
+                    originalImagePath = path
 
-                resetSettingsTracker()
+                    allProcessedMaskPathsSoFar.clear()
+                    currentProcessedMaskPaths.clear()
 
-                _processingState.value = ProcessingState.Issues(
-                    listOfIssues
-                )
-            }
-            catch (e: Exception){
-                Log.e(TAG, "loadAndPreprocessChosenImage: ", e)
-                listOfIssues.add(e.message ?: "Unknown error")
-                _processingState.value = ProcessingState.Issues(
-                    listOfIssues
-                )
-                originalImagePath = null
+                    resetSettingsTracker()
+
+                    _processingState.value = ProcessingState.Issues(
+                        listOfIssues
+                    )
+                }
+                catch (e: Exception){
+                    Log.e(TAG, "loadAndPreprocessChosenImage: ", e)
+                    listOfIssues.add(e.message ?: "Unknown error")
+                    _processingState.value = ProcessingState.Issues(
+                        listOfIssues
+                    )
+                    originalImagePath = null
+                }
             }
         }
     }
@@ -356,189 +266,190 @@ class DashViewModel(
         isODChecked: Boolean,
         isLesionChecked: Boolean
     ){
-        viewModelScope.launch {
+        imageProcessingJob = viewModelScope.launch {
+            heavyTaskMutex.withLock {
+                val listOfIssues        = mutableListOf<String>()
 
-            val listOfIssues        = mutableListOf<String>()
+                // we keep a copy of current overlay image. since we will update the next changes in
+                // currentProcessedMaskPaths. so we can compare between what was added, and or if unchanged
 
-            // we keep a copy of current overlayed image. since we will update the next changes in
-            // currentProcessedMaskPaths. so we can compare between what was added, and or if unchanged
+                val previousProcessedMasks = currentProcessedMaskPaths.keys.toSet()
 
-            val previousProcessedMasks = currentProcessedMaskPaths.keys.toSet()
+                //currentProcessedMaskPaths.clear()
 
-            //currentProcessedMaskPaths.clear()
+                try {
 
-            try {
+                    val rbvProcessNumber        = if (isRBVChecked) 2 else 0
+                    val odProcessNumber         = if (isODChecked) 1 else 0
+                    val lesionProcessNumber     = if (isLesionChecked) 4 else 0
+                    val otherProcessNumber      = 4
 
-                val rbvProcessNumber        = if (isRBVChecked) 2 else 0
-                val odProcessNumber         = if (isODChecked) 1 else 0
-                val lesionProcessNumber     = if (isLesionChecked) 4 else 0
-                val otherProcessNumber      = 4
+                    val totalProcesses = rbvProcessNumber +
+                            odProcessNumber +
+                            lesionProcessNumber +
+                            otherProcessNumber
 
-                val totalProcesses = rbvProcessNumber +
-                        odProcessNumber +
-                        lesionProcessNumber +
-                        otherProcessNumber
+                    var stepProcess = 1
 
-                var stepProcess = 1
+                    updateProgressStatus(
+                        "Validating...",
+                        "Checking if an image exists.",
+                        stepProcess,
+                        totalProcesses
+                    )
+                    if (originalImagePath.isNullOrBlank())
+                        throw IllegalStateException("No image is exists!")
 
-                updateProgressStatus(
-                    "Validating...",
-                    "Checking if an image exists.",
-                    stepProcess,
-                    totalProcesses
-                )
-                if (originalImagePath.isNullOrBlank())
-                    throw IllegalStateException("No image is exists!")
+                    val rbvKey = "bloodVesselMask"
 
-                val rbvKey = "bloodVesselMask"
-
-                if (isRBVChecked) {
-                    // If not processed yet, run segmentation ONCE.
-                    if (allProcessedMaskPathsSoFar[rbvKey].isNullOrEmpty()) {
-                        val issueRBV = rbvSegmentation(stepProcess, totalProcesses)
-                        if (issueRBV != null) listOfIssues.add(issueRBV)
-                    }
-
-                    // Ensure it's present in the current overlay if we have a processed path.
-                    allProcessedMaskPathsSoFar[rbvKey]?.let { processedPath ->
-                        if (currentProcessedMaskPaths[rbvKey].isNullOrEmpty()) {
-                            currentProcessedMaskPaths[rbvKey] = processedPath
+                    if (isRBVChecked) {
+                        // If not processed yet, run segmentation ONCE.
+                        if (allProcessedMaskPathsSoFar[rbvKey].isNullOrEmpty()) {
+                            val issueRBV = rbvSegmentation(stepProcess, totalProcesses)
+                            if (issueRBV != null) listOfIssues.add(issueRBV)
                         }
-                    }
-                } else {
-                    // Not selected now: remove only from current overlay
-                    currentProcessedMaskPaths.remove(rbvKey)
-                }
 
-                /*
-                TODO() if we changed the rbv settings. idk how settings can affect yet
-                if (isRBVSettingsChanged) {
-                    allProcessedMaskPathsSoFar.remove("bloodVesselMask")
-                }*/
-
-                // checks if previously od exists.if they don't, we process. also if OD Settings
-                // are changed, it will also remove regardless they're processed before or not cause
-                // that mask needs to be updated.
-
-                val odKeys = listOf("opticCircleMask", "opticCenterMask")
-
-                if (isODChecked) {
-                    // Check if all OD keys were processed previously
-                    val allODProcessedPreviously = odKeys.all { !allProcessedMaskPathsSoFar[it].isNullOrEmpty() }
-
-                    if (allODProcessedPreviously) {
-                        // Add OD masks to current overlay if they’re missing
-                        odKeys.forEach { key ->
-                            if (currentProcessedMaskPaths[key].isNullOrEmpty()) {
-                                currentProcessedMaskPaths[key] = allProcessedMaskPathsSoFar[key]!!
+                        // Ensure it's present in the current overlay if we have a processed path.
+                        allProcessedMaskPathsSoFar[rbvKey]?.let { processedPath ->
+                            if (currentProcessedMaskPaths[rbvKey].isNullOrEmpty()) {
+                                currentProcessedMaskPaths[rbvKey] = processedPath
                             }
                         }
                     } else {
-                        // Must process OD since not all keys exist in allProcessedMaskPathsSoFar
-                        val issueOD = odLocalization(stepProcess, totalProcesses)
-                        if (issueOD != null) {
-                            listOfIssues.add(issueOD)
+                        // Not selected now: remove only from current overlay
+                        currentProcessedMaskPaths.remove(rbvKey)
+                    }
+
+                    /*
+                    TODO() if we changed the rbv settings. idk how settings can affect yet
+                    if (isRBVSettingsChanged) {
+                        allProcessedMaskPathsSoFar.remove("bloodVesselMask")
+                    }*/
+
+                    // checks if previously od exists.if they don't, we process. also if OD Settings
+                    // are changed, it will also remove regardless they're processed before or not cause
+                    // that mask needs to be updated.
+
+                    val odKeys = listOf("opticCircleMask", "opticCenterMask")
+
+                    if (isODChecked) {
+                        // Check if all OD keys were processed previously
+                        val allODProcessedPreviously = odKeys.all { !allProcessedMaskPathsSoFar[it].isNullOrEmpty() }
+
+                        if (allODProcessedPreviously) {
+                            // Add OD masks to current overlay if they’re missing
+                            odKeys.forEach { key ->
+                                if (currentProcessedMaskPaths[key].isNullOrEmpty()) {
+                                    currentProcessedMaskPaths[key] = allProcessedMaskPathsSoFar[key]!!
+                                }
+                            }
+                        } else {
+                            // Must process OD since not all keys exist in allProcessedMaskPathsSoFar
+                            val issueOD = odLocalization(stepProcess, totalProcesses)
+                            if (issueOD != null) {
+                                listOfIssues.add(issueOD)
+                            }
+                        }
+                    } else {
+                        // OD not selected → remove from current overlay (but not from allProcessedMaskPathsSoFar)
+                        odKeys.forEach { key ->
+                            currentProcessedMaskPaths.remove(key)
                         }
                     }
-                } else {
-                    // OD not selected → remove from current overlay (but not from allProcessedMaskPathsSoFar)
-                    odKeys.forEach { key ->
-                        currentProcessedMaskPaths.remove(key)
-                    }
-                }
 
 
-                val lesionKeys = (0..4).map { "lesion_output_$it" }
+                    val lesionKeys = (0..4).map { "lesion_output_$it" }
 
-                if (isLesionChecked) {
+                    if (isLesionChecked) {
 
-                    val lesionsNotProcessedForCurrentImage = lesionKeys.any { key ->
-                        allProcessedMaskPathsSoFar[key].isNullOrEmpty()
-                    }
+                        val lesionsNotProcessedForCurrentImage = lesionKeys.any { key ->
+                            allProcessedMaskPathsSoFar[key].isNullOrEmpty()
+                        }
 
-                    if (lesionsNotProcessedForCurrentImage) {
+                        if (lesionsNotProcessedForCurrentImage) {
 
-                        val issue = lesionDetection(stepProcess, totalProcesses)
-                        if (issue != null) listOfIssues.add(issue)
-                    }
+                            val issue = lesionDetection(stepProcess, totalProcesses)
+                            if (issue != null) listOfIssues.add(issue)
+                        }
 
-                    lesionKeys.forEach { key ->
-                        val path = allProcessedMaskPathsSoFar[key]
-                        if (!path.isNullOrEmpty() && currentProcessedMaskPaths[key].isNullOrEmpty()) {
-                            currentProcessedMaskPaths[key] = path
+                        lesionKeys.forEach { key ->
+                            val path = allProcessedMaskPathsSoFar[key]
+                            if (!path.isNullOrEmpty() && currentProcessedMaskPaths[key].isNullOrEmpty()) {
+                                currentProcessedMaskPaths[key] = path
+                            }
+                        }
+                    } else {
+                        // Not selected this time: remove from current overlay (keep history in allProcessedMaskPathsSoFar)
+                        lesionKeys.forEach { key ->
+                            currentProcessedMaskPaths.remove(key)
                         }
                     }
-                } else {
-                    // Not selected this time: remove from current overlay (keep history in allProcessedMaskPathsSoFar)
-                    lesionKeys.forEach { key ->
-                        currentProcessedMaskPaths.remove(key)
+
+                    allProcessedMaskPathsSoFar.putAll(currentProcessedMaskPaths)
+
+                    Log.i(TAG, "processedButtonPressed: allProcessedMaskPathsSoFar $allProcessedMaskPathsSoFar")
+                    Log.i(TAG, "processedButtonPressed: currentProcessedMaskPaths $currentProcessedMaskPaths")
+
+                    val currentFeatures = currentProcessedMaskPaths.keys.toSet()
+
+                    //val addedFeatures = currentFeatures - previousProcessedMasks
+                    //val removedKeys = previousProcessedMasks - currentFeatures
+
+                    val isUnchanged = previousProcessedMasks == currentFeatures
+
+                    if (isUnchanged) {
+                        _processingState.value = ProcessingState.CompletedProgress(
+                            "No changed made!"
+                        )
+                        resetSettingsTracker()
+                        _processingState.value = ProcessingState.Issues(listOfIssues)
+                        return@launch
                     }
-                }
 
-                allProcessedMaskPathsSoFar.putAll(currentProcessedMaskPaths)
-
-                Log.i(TAG, "processedButtonPressed: allProcessedMaskPathsSoFar $allProcessedMaskPathsSoFar")
-                Log.i(TAG, "processedButtonPressed: currentProcessedMaskPaths $currentProcessedMaskPaths")
-
-                val currentFeatures = currentProcessedMaskPaths.keys.toSet()
-
-                //val addedFeatures = currentFeatures - previousProcessedMasks
-                //val removedKeys = previousProcessedMasks - currentFeatures
-
-                val isUnchanged = previousProcessedMasks == currentFeatures
-
-                if (isUnchanged) {
-                    _processingState.value = ProcessingState.CompletedProgress(
-                        "No changed made!"
+                    stepProcess++
+                    updateProgressStatus(
+                        "Generating Masks...",
+                        "Almost done.",
+                        stepProcess,
+                        totalProcesses
                     )
-                    resetSettingsTracker()
+
+                    val overlayAbsPath = overLayMasks()
+                    if (overlayAbsPath.isNullOrEmpty()){
+                        throw IllegalStateException("Overlay generation failed.")
+                    }
+
+                    stepProcess++
+                    updateProgressStatus(
+                        "",
+                        "",
+                        stepProcess,
+                        totalProcesses
+                    )
+
+                    val overlayBitmap = repositoryFile.loadImageFromStorage(
+                        overlayAbsPath
+                    )
+                    if (overlayBitmap==null) {
+                        throw IllegalStateException("Failed to load overlay image from storage")
+                    }
+                    _processedImageLiveData.value = overlayBitmap
+
+                    _processingState.value = ProcessingState.CompletedProgress(
+                        "Processing Completed!"
+                    )
+
+                    Log.i(TAG, "processedButtonPressed: listOfIssues $listOfIssues")
                     _processingState.value = ProcessingState.Issues(listOfIssues)
-                    return@launch
                 }
 
-                stepProcess++
-                updateProgressStatus(
-                    "Generating Masks...",
-                    "Almost done.",
-                    stepProcess,
-                    totalProcesses
-                )
+                catch (e: Exception) {
 
-                val overlayAbsPath = overLayMasks()
-                if (overlayAbsPath.isNullOrEmpty()){
-                    throw IllegalStateException("Overlay generation failed.")
+                    Log.e(TAG, "loadAndPreprocessChosenImage: ", e)
+                    listOfIssues.add(e.message ?: "Unknown error")
+                    _processingState.value = ProcessingState.Issues(listOfIssues)
+
                 }
-
-                stepProcess++
-                updateProgressStatus(
-                    "",
-                    "",
-                    stepProcess,
-                    totalProcesses
-                )
-
-                val overlayBitmap = repositoryFile.loadImageFromStorage(
-                    overlayAbsPath
-                )
-                if (overlayBitmap==null) {
-                    throw IllegalStateException("Failed to load overlay image from storage")
-                }
-                _processedImageLiveData.value = overlayBitmap
-
-                _processingState.value = ProcessingState.CompletedProgress(
-                    "Processing Completed!"
-                )
-
-                Log.i(TAG, "processedButtonPressed: listOfIssues $listOfIssues")
-                _processingState.value = ProcessingState.Issues(listOfIssues)
-            }
-
-            catch (e: Exception) {
-
-                Log.e(TAG, "loadAndPreprocessChosenImage: ", e)
-                listOfIssues.add(e.message ?: "Unknown error")
-                _processingState.value = ProcessingState.Issues(listOfIssues)
-
             }
         }
     }
@@ -717,6 +628,140 @@ class DashViewModel(
         isODSettingChanged = false
         //isLesionSettingsChanged = false
     }
+    fun resetProgressAndStartTask(task: Runnable) {
+        viewModelScope.launch {
+            _showProgressEvent.send(task)
+        }
+    }
+    //Camera View
+    fun processCameraFrame(imageProxy: ImageProxy) {
+        val imageSize = 256.0
+
+        viewModelScope.launch(FundusClassificationRepository.fundusClassificationExecutorDispatcher) { //TODO() the image processing will go to ImageRepo. testing for now
+
+            val yBuffer = imageProxy.planes[0].buffer
+            val uBuffer = imageProxy.planes[1].buffer
+            val vBuffer = imageProxy.planes[2].buffer
+
+            val ySize = yBuffer.remaining()
+            val uSize = uBuffer.remaining()
+            val vSize = vBuffer.remaining()
+
+            val nv21Bytes = ByteArray(ySize + uSize + vSize)
+            yBuffer.get(nv21Bytes, 0, ySize)
+            vBuffer.get(nv21Bytes, ySize, vSize)
+            uBuffer.get(nv21Bytes, ySize + vSize, uSize)
+
+            val yuvMat =
+                Mat(imageProxy.height + imageProxy.height / 2, imageProxy.width, CvType.CV_8UC1)
+            yuvMat.put(0, 0, nv21Bytes)
+
+            val bgrMat = Mat()
+            Imgproc.cvtColor(yuvMat, bgrMat, Imgproc.COLOR_YUV2BGR_NV21)
+
+            val resizedMat = Mat()
+            val dSize =
+                Size(imageSize, imageSize) // Replace with your target size
+            Imgproc.resize(bgrMat, resizedMat, dSize, 0.0, 0.0, Imgproc.INTER_AREA)
+
+            val prediction = FundusClassificationRepository.getFundusPrediction(resizedMat)
+
+            prediction?.let {
+                val isFundus = it.roundToInt() == 1
+                _classificationState.value = ClassificationState.Result(isFundus)
+            }
+        }
+    }
+
+    fun fetchSettings(){
+
+        viewModelScope.launch {
+            // Loading Image Settings: this error should not occur unless a permission is changed.
+            // TODO() may need to make UI loading.
+            try {
+                val imageSettings: LinkedHashMap<String, Double>? =
+                    repositoryFile.getImageSettings()
+
+                if (imageSettings.isNullOrEmpty()) {
+                    throw IllegalStateException("Couldn't fetch image settings update.")
+                }
+
+                val odAssistSettings = (imageSettings["od_dl_assists"]) == 1.0
+
+                //TODO() this two may need to ask user to update the current image. if so add that
+                // function
+                imageResizeValue = (imageSettings["image_resize"]) ?: imageResizeValue
+                roiIdentify      = (imageSettings["identify_roi"]) == 1.0
+
+                isODSettingChanged = odAssistSettings != odDLAssists
+                odDLAssists = odAssistSettings
+
+            }
+            catch (e: Exception) {
+                Log.i(TAG, "fetchSettings: $e")
+
+                _processingState.value  = ProcessingState.Issues(
+                    listOf(e.message ?: "Unknown Error")
+                )
+            }
+            try {
+
+                val maskSettings: LinkedHashMap<String, Int>? = repositoryFile.getMaskColor()
+
+                if (maskSettings.isNullOrEmpty())
+                {
+                    throw IllegalStateException("Couldn't fetch mask update.")
+                }
+                if (lastMaskColorSettings == maskSettings) {
+                    return@launch
+                }
+
+                val isMaskSettingsUpdate = PythonRepository.updateMaskColorsInHandler(
+                    maskSettings
+                )
+                if (!isMaskSettingsUpdate) {
+                    throw IllegalStateException("Couldn't save mask for overlay.")
+                }
+
+                lastMaskColorSettings = maskSettings
+
+                //update the current overlay with new colors.
+                val overlayAbsPath = overLayMasks()
+
+                if (overlayAbsPath.isNullOrEmpty()){
+                    throw IllegalStateException("Unable to change mask color.")
+                }
+
+                val overlayBitmap = repositoryFile.loadImageFromStorage(
+                    overlayAbsPath
+                )
+                if (overlayBitmap==null) {
+                    throw IllegalStateException("Failed to load overlay image from storage")
+                }
+                _processedImageLiveData.value = overlayBitmap
+
+                _processingState.value = ProcessingState.CompletedProgress(
+                    "Mask color updated!"
+                )
+            } catch (e: Exception) {
+                Log.i(TAG, "fetchSettings: $e")
+
+                _processingState.value  = ProcessingState.Issues(
+                    listOf(e.message ?: "Unknown Error")
+                )
+            }
+        }
+    }
+
+    //TODO() don't need to generate URI every time. it will always be in captured file. same image file.
+    // so call the repo when init. once camera button pressed just send the generated URI
+    fun getCameraUri() { // this will generate an URI to the app storage. runs separately from Main.
+        viewModelScope.launch(Dispatchers.IO) {
+            val uri = repositoryFile.createCaptureFileUri()
+            _cameraUriLiveData.postValue(uri)
+        }
+    }
+
 }
 data class ImageData(
     val imageBitmap: Bitmap,

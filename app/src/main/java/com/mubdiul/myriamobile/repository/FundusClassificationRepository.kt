@@ -1,11 +1,11 @@
 package com.mubdiul.myriamobile.repository
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.util.Log
 import com.mubdiul.myriamobile.models.FundusClassificationLite
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
+import org.opencv.core.Mat
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -13,7 +13,7 @@ object FundusClassificationRepository {
 
     private val TAG = "FundusClassificationRepository"
     private val fundusClassificationExecutor = Executors.newSingleThreadExecutor()
-    private val fundusClassificationExecutorDispatcher = fundusClassificationExecutor.asCoroutineDispatcher()
+    val fundusClassificationExecutorDispatcher = fundusClassificationExecutor.asCoroutineDispatcher()
 
     private lateinit var fundusClassModel: FundusClassificationLite
     private var isInitialized = false
@@ -42,7 +42,7 @@ object FundusClassificationRepository {
         }
     }
 
-    suspend fun getFundusPrediction(bitmap: Bitmap): Float? {
+    suspend fun getFundusPrediction(imageAsMat: Mat): Float? {
 
         if (!isInitialized) {
             Log.e(TAG, "getFundusPrediction: Model not initialized.")
@@ -50,7 +50,7 @@ object FundusClassificationRepository {
         }
 
         return withContext(fundusClassificationExecutorDispatcher) {
-            val output = fundusClassModel.predict(bitmap)
+            val output = fundusClassModel.predict(imageAsMat)
             output?.get(0)
         }
     }
