@@ -1,7 +1,6 @@
 package com.mubdiul.myriamobile.repository
 
 import android.graphics.Bitmap
-import android.graphics.Color
 
 object ImageRepository {
 
@@ -98,18 +97,6 @@ fun byteArrayToBitmap(encodedBytes: ByteArray): Bitmap? {
         return bitmap.scale((w * resizeFactor).toInt(), (h * resizeFactor).toInt(), false)
     }
 */
-    fun defaultMaskColorCodes(): LinkedHashMap<String, Int> {
-        return linkedMapOf(
-            "bloodVesselMask" to Color.rgb(97, 66, 16),
-            "opticCircleMask" to Color.rgb(148, 16, 139),
-            "opticCenterMask" to Color.rgb(77, 12, 138),
-            "lesion_output_0" to Color.RED,
-            "lesion_output_1" to Color.GREEN,
-            "lesion_output_2" to Color.BLUE,
-            "lesion_output_3" to Color.YELLOW,
-            "lesion_output_4" to Color.CYAN
-        )
-    }
 
     fun defaultTextViewIdAndNames(): LinkedHashMap<String, String> {
         return linkedMapOf(

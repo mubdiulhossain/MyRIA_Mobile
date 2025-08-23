@@ -160,29 +160,6 @@ class FileHandlingRepository private constructor(private val context: Context) {
         FileProvider.getUriForFile(context, context.packageName + ".provider", file)
     }
 
-    /*    fun saveToInternalStorage(bitmapImage: Bitmap, imageID: String): String? {
-        return try {
-            val directory = context.getDir("mask", Context.MODE_PRIVATE)
-            val file = File(directory, "$imageID.png")
-            FileOutputStream(file).use { fos ->
-                bitmapImage.compress(Bitmap.CompressFormat.PNG, 100, fos)
-            }
-            file.absolutePath
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
-        }
-    }*/
-
-/*    suspend fun loadImageFromStorage(path: String): Bitmap? = withContext(Dispatchers.IO) {
-        try {
-            BitmapFactory.decodeStream(FileInputStream(File(path)))
-        } catch (e: FileNotFoundException) {
-            Log.e(TAG, "File not found at $path", e)
-            null
-        }
-    }*/
-
     suspend fun loadImageFromStorage(path: String): Bitmap? = withContext(Dispatchers.IO) {
         try {
             val options = BitmapFactory.Options().apply {

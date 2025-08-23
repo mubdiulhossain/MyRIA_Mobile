@@ -3,9 +3,10 @@ package com.mubdiul.myriamobile.repository
 import android.content.Context
 import android.util.Log
 import com.mubdiul.myriamobile.models.FundusClassificationLite
+import com.mubdiul.myriamobile.utility.ClassificationState
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
-import org.opencv.core.Mat
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -24,7 +25,6 @@ object FundusClassificationRepository {
                 fundusClassModel = FundusClassificationLite.getInstance(
                     appContext.applicationContext,
                     useNNAPI = true,
-                    framesToSkip = 5
                 )
                 Log.d(TAG, "initFundusCFModel: Initialization successful")
                 return@withContext true
@@ -42,16 +42,15 @@ object FundusClassificationRepository {
         }
     }
 
-    suspend fun getFundusPrediction(imageAsMat: Mat): Float? {
+    suspend fun getFundusClassPrediction(inputBuffer: ByteBuffer): ClassificationState {
 
         if (!isInitialized) {
-            Log.e(TAG, "getFundusPrediction: Model not initialized.")
-            return null
+            Log.e(TAG, "getFundusSinglePrediction: Model not initialized.")
+            return ClassificationState.NotDetected
         }
 
         return withContext(fundusClassificationExecutorDispatcher) {
-            val output = fundusClassModel.predict(imageAsMat)
-            output?.get(0)
+            fundusClassModel.predict(inputBuffer) ?: ClassificationState.NotDetected
         }
     }
 

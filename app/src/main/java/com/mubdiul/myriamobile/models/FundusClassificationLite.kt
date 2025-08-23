@@ -4,41 +4,31 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.util.Log
-import androidx.core.graphics.createBitmap
-import org.opencv.android.Utils
-import org.opencv.core.Mat
+import com.mubdiul.myriamobile.utility.ClassificationState
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.nnapi.NnApiDelegate
-import org.tensorflow.lite.support.common.ops.NormalizeOp
-import org.tensorflow.lite.support.image.ImageProcessor
-import org.tensorflow.lite.support.image.TensorImage
-import org.tensorflow.lite.support.image.ops.ResizeOp
 import org.tensorflow.lite.support.tensorbuffer.TensorBuffer
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
-import kotlin.math.roundToInt
 
 // Corrected class definition
 class FundusClassificationLite private constructor(
     private val appContext: Context, // Renamed and explicitly noted as application context
-    val useNNAPI: Boolean = true,
-    val framesToSkip: Int = 2
+    val useNNAPI: Boolean,
 ) {
     private val TAG = "FundusClassificationLite"
     private var interpreter: Interpreter? = null
     private var nnApiDelegate: NnApiDelegate? = null
     private var frameCount = 0
     private var isModelBusy = false
-
-    private val inputHeight = 256
-    private val inputWidth = 256
     private val outputSize = 1
-    private val imageProcessor: ImageProcessor = ImageProcessor.Builder()
-        .add(ResizeOp(inputWidth, inputHeight, ResizeOp.ResizeMethod.BILINEAR))
-        .add(NormalizeOp(0.0f, 255.0f))
-        .build()
+
+    private val outputBuffer: TensorBuffer = TensorBuffer.createFixedSize(
+        intArrayOf(1, outputSize),
+        DataType.UINT8
+    )
 
     fun load() : Boolean {
         try {
@@ -82,29 +72,11 @@ class FundusClassificationLite private constructor(
         return options
     }
 
-    fun predict(imageAsMat: Mat): FloatArray? {
+    fun predict(inputBuffer: ByteBuffer): ClassificationState? {
         if (interpreter == null || isModelBusy) {
             return null
         }
-        if (frameCount++ % framesToSkip != 0) {
-            return null
-        }
-
         isModelBusy = true
-        val startTime = System.currentTimeMillis()
-
-        val processedBitmap = createBitmap(imageAsMat.cols(), imageAsMat.rows())
-        Utils.matToBitmap(imageAsMat, processedBitmap)
-
-        var tensorImage = TensorImage(DataType.UINT8)
-        tensorImage.load(processedBitmap)
-        tensorImage = imageProcessor.process(tensorImage)
-
-        val inputBuffer = tensorImage.buffer
-        val outputBuffer = TensorBuffer.createFixedSize(
-            intArrayOf(1, outputSize),
-            DataType.UINT8
-        )
 
         try {
             interpreter?.run(inputBuffer, outputBuffer.buffer)
@@ -114,13 +86,17 @@ class FundusClassificationLite private constructor(
         } finally {
             isModelBusy = false
         }
+        outputBuffer.getBuffer().rewind()
+        val rawOutput = outputBuffer.getBuffer().get(0).toInt() and 0xFF
 
-        val output = outputBuffer.floatArray
-        Log.d(TAG, "Inference time: ${System.currentTimeMillis() - startTime}ms")
+        Log.i(TAG, "predict: rawOutput: $rawOutput")
 
-        return floatArrayOf(output[0].roundToInt().toFloat())
+        return when {
+            rawOutput > 128 -> ClassificationState.Fundus
+            rawOutput < 128 -> ClassificationState.NonFundus
+            else -> ClassificationState.Uncertain
+        }
     }
-
     fun close() {
         nnApiDelegate?.close()
         interpreter?.close()
@@ -137,12 +113,11 @@ class FundusClassificationLite private constructor(
 
         fun getInstance(
             context: Context,
-            useNNAPI: Boolean = true,
-            framesToSkip: Int = 2
+            useNNAPI: Boolean = true
         ): FundusClassificationLite {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: FundusClassificationLite(
-                    context.applicationContext, useNNAPI, framesToSkip
+                    context.applicationContext, useNNAPI
                 ).also { INSTANCE = it }
             }
         }

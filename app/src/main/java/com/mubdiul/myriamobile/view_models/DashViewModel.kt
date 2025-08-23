@@ -4,7 +4,7 @@ package com.mubdiul.myriamobile.view_models
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
-import androidx.camera.core.ImageProxy
+import androidx.core.graphics.scale
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
@@ -16,8 +16,8 @@ import com.mubdiul.myriamobile.repository.FundusClassificationRepository
 import com.mubdiul.myriamobile.repository.ImageRepository
 import com.mubdiul.myriamobile.repository.PythonRepository
 import com.mubdiul.myriamobile.repository.Res50UNetRepository
+import com.mubdiul.myriamobile.utility.ClassificationState
 import com.mubdiul.myriamobile.utility.ProcessingState
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.channels.Channel
@@ -27,20 +27,22 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.opencv.core.CvType
+import kotlinx.coroutines.withContext
 import org.opencv.core.Mat
 import org.opencv.core.Size
+import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
+import org.tensorflow.lite.support.image.TensorImage
+import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
 
 class DashViewModel(
     private val repositoryFile: FileHandlingRepository
 
 ) : ViewModel(){
     private val TAG = "DashViewModel"
-    private val _cameraUriLiveData = MutableLiveData<Uri?>()
-    val cameraUriLiveData: LiveData<Uri?> get() = _cameraUriLiveData
+/*    private val _cameraUriLiveData = MutableLiveData<Uri?>()
+    val cameraUriLiveData: LiveData<Uri?> get() = _cameraUriLiveData*/
 
     private val _originalImageLiveData = MutableLiveData<ImageData?>()
     val originalImageLiveData: LiveData<ImageData?> get() = _originalImageLiveData
@@ -51,7 +53,7 @@ class DashViewModel(
     private val _processingState = MutableLiveData<ProcessingState>()
     val processingState: LiveData<ProcessingState> get() = _processingState
 
-    private val _classificationState = MutableStateFlow<ClassificationState>(ClassificationState.Detecting)
+    private val _classificationState = MutableStateFlow<ClassificationState>(ClassificationState.NotDetected)
     val classificationState: StateFlow<ClassificationState> = _classificationState
 
     private val _showProgressEvent = Channel<Runnable>(Channel.BUFFERED)
@@ -71,12 +73,14 @@ class DashViewModel(
     private var imageResizeValue = ImageRepository.defaultImageSettings()["image_resize"] ?: 0.5//quality value
     private var isODSettingChanged = false
 
+    private var frameCount = 0
+    private val framesToSkip = 20
+
     //Saved and Processed Image Tracking
     //this is going to track the images that are cached in mria data folder. when app closed or new
     //images loaded, it will delete the previous cache.
     private val currentProcessedMaskPaths  = LinkedHashMap<String, String>()
     private val allProcessedMaskPathsSoFar = LinkedHashMap<String, String>()
-
     private var lastMaskColorSettings: LinkedHashMap<String, Int>? = null
 
     private lateinit var rbvMaskFolderPath: String
@@ -88,6 +92,8 @@ class DashViewModel(
     private var imageLoadJob: Job? = null
 
     private val heavyTaskMutex = Mutex() // for stopping load and process coroutine together
+
+    val cameraState = MutableLiveData<CameraState>()
 
     init {
         viewModelScope.launch {
@@ -150,6 +156,10 @@ class DashViewModel(
                     if (path==null) {
                         throw IllegalStateException("Invalid image path. $path")
                     }
+
+                    val classificationResult = classifySingleFundusImage(path)
+
+                    Log.i(TAG, "loadAndPreprocessChosenImage: isFundus: $classificationResult")
 
                     stepProcess++
                     updateProgressStatus(
@@ -272,7 +282,6 @@ class DashViewModel(
 
                 // we keep a copy of current overlay image. since we will update the next changes in
                 // currentProcessedMaskPaths. so we can compare between what was added, and or if unchanged
-
                 val previousProcessedMasks = currentProcessedMaskPaths.keys.toSet()
 
                 //currentProcessedMaskPaths.clear()
@@ -633,43 +642,70 @@ class DashViewModel(
             _showProgressEvent.send(task)
         }
     }
+    fun resetFrameCounter() {
+        frameCount = 0
+    }
     //Camera View
-    fun processCameraFrame(imageProxy: ImageProxy) {
+    fun classifyCameraFundusImage(
+        bitmap : Bitmap,
+    ) {
+        val imageSize = 256
+
+        viewModelScope.launch(FundusClassificationRepository.fundusClassificationExecutorDispatcher) {
+            if (frameCount++ % framesToSkip != 0) {
+                return@launch
+            }
+            val resized = bitmap.scale(imageSize, imageSize)
+            val tensorImage = TensorImage.fromBitmap(resized)
+            val inputBuffer = tensorImage.buffer
+
+            val classificationResult  = FundusClassificationRepository.getFundusClassPrediction(inputBuffer)
+            _classificationState.value = classificationResult
+            Log.i(TAG, "processCameraFrame: prediction = $classificationResult")
+            bitmap.recycle() // TODO() if image is fundus we may need this. idk
+        }
+    }
+
+    suspend fun classifySingleFundusImage(path: String) : ClassificationState
+            = withContext(FundusClassificationRepository.fundusClassificationExecutorDispatcher) {
         val imageSize = 256.0
+        try {
+            //OPENCV PROCESSING STARTS... TODO() self note. This should go to separate image processing class
 
-        viewModelScope.launch(FundusClassificationRepository.fundusClassificationExecutorDispatcher) { //TODO() the image processing will go to ImageRepo. testing for now
-
-            val yBuffer = imageProxy.planes[0].buffer
-            val uBuffer = imageProxy.planes[1].buffer
-            val vBuffer = imageProxy.planes[2].buffer
-
-            val ySize = yBuffer.remaining()
-            val uSize = uBuffer.remaining()
-            val vSize = vBuffer.remaining()
-
-            val nv21Bytes = ByteArray(ySize + uSize + vSize)
-            yBuffer.get(nv21Bytes, 0, ySize)
-            vBuffer.get(nv21Bytes, ySize, vSize)
-            uBuffer.get(nv21Bytes, ySize + vSize, uSize)
-
-            val yuvMat =
-                Mat(imageProxy.height + imageProxy.height / 2, imageProxy.width, CvType.CV_8UC1)
-            yuvMat.put(0, 0, nv21Bytes)
-
-            val bgrMat = Mat()
-            Imgproc.cvtColor(yuvMat, bgrMat, Imgproc.COLOR_YUV2BGR_NV21)
+            val loadedMat = Imgcodecs.imread(path)
+            if (loadedMat.empty()) {
+                Log.e(TAG, "Failed to load image with OpenCV from path: $path")
+                throw IllegalStateException("Failed to load image with OpenCV.")
+            }
+            Log.i(TAG, "classifySingleFundusImage: Opencv have an image")
+            val rgbMat = Mat()
+            Imgproc.cvtColor(loadedMat, rgbMat, Imgproc.COLOR_BGR2RGB)
 
             val resizedMat = Mat()
-            val dSize =
-                Size(imageSize, imageSize) // Replace with your target size
-            Imgproc.resize(bgrMat, resizedMat, dSize, 0.0, 0.0, Imgproc.INTER_AREA)
+            val dSize = Size(imageSize, imageSize)
+            Imgproc.resize(rgbMat, resizedMat, dSize, 0.0, 0.0, Imgproc.INTER_AREA)
 
-            val prediction = FundusClassificationRepository.getFundusPrediction(resizedMat)
+            val pixelBytes = ByteArray(resizedMat.total().toInt() * resizedMat.elemSize().toInt())
+            resizedMat.get(0, 0, pixelBytes)
+            //OPENCV PROCESSING ENDS
 
-            prediction?.let {
-                val isFundus = it.roundToInt() == 1
-                _classificationState.value = ClassificationState.Result(isFundus)
-            }
+
+            val inputBuffer = ByteBuffer.allocateDirect(pixelBytes.size)
+            inputBuffer.put(pixelBytes)
+            inputBuffer.rewind()
+
+            // Run the prediction
+            val classificationResult  = FundusClassificationRepository.getFundusClassPrediction(inputBuffer)
+
+            // Release all Mat objects
+            loadedMat.release()
+            rgbMat.release()
+            resizedMat.release()
+
+            return@withContext classificationResult
+        } catch (e: Exception) {
+            Log.i(TAG, "classifySingleFundusImage: ${e.message ?: "Unknown Error"}")
+            return@withContext ClassificationState.NotDetected
         }
     }
 
@@ -755,23 +791,20 @@ class DashViewModel(
 
     //TODO() don't need to generate URI every time. it will always be in captured file. same image file.
     // so call the repo when init. once camera button pressed just send the generated URI
-    fun getCameraUri() { // this will generate an URI to the app storage. runs separately from Main.
+/*    fun getCameraUri() { // this will generate an URI to the app storage. runs separately from Main.
         viewModelScope.launch(Dispatchers.IO) {
             val uri = repositoryFile.createCaptureFileUri()
             _cameraUriLiveData.postValue(uri)
         }
-    }
+    }*/
 
 }
 data class ImageData(
     val imageBitmap: Bitmap,
     val fileName: String?
 )
+enum class CameraState { START, STOP }
 
-sealed class ClassificationState {
-    object Detecting : ClassificationState()
-    data class Result(val isFundus: Boolean) : ClassificationState()
-}
 class DashViewModelFactory(
     private val repositoryFile: FileHandlingRepository
 ) : ViewModelProvider.Factory {

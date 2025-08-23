@@ -7,6 +7,7 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.mubdiul.myriamobile.models.UserSettings
 import com.mubdiul.myriamobile.repository.FileHandlingRepository
 import com.mubdiul.myriamobile.repository.FundusClassificationRepository
 import com.mubdiul.myriamobile.repository.ImageRepository
@@ -32,7 +33,7 @@ class MainViewModel(
             if (savedMaskColors != null) {
                 return savedMaskColors
             }
-            savedMaskColors = ImageRepository.defaultMaskColorCodes()
+            savedMaskColors = UserSettings.maskColorSettings
             val result = repositoryFile.saveMaskColor(savedMaskColors)
             return if (result) savedMaskColors else null
         }

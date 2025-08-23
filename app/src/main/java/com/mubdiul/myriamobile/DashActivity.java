@@ -26,10 +26,13 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.mubdiul.myriamobile.databinding.ActivityDashBinding;
 import com.mubdiul.myriamobile.fragments.CameraFragment;
+import com.mubdiul.myriamobile.fragments.ImageProcessingFragment;
+import com.mubdiul.myriamobile.models.UserSettings;
 import com.mubdiul.myriamobile.repository.FileHandlingRepository;
 import com.mubdiul.myriamobile.utility.AnimationHelpers;
 import com.mubdiul.myriamobile.utility.ErrorListDialog;
 import com.mubdiul.myriamobile.utility.ProcessingState;
+import com.mubdiul.myriamobile.view_models.CameraState;
 import com.mubdiul.myriamobile.view_models.DashViewModel;
 import com.mubdiul.myriamobile.view_models.DashViewModelFactory;
 
@@ -42,14 +45,11 @@ public class DashActivity extends AppCompatActivity {
 
     // The image capture and processing view was previously in this activity. now they are in
     // their own fragment with their own operation logic
-    private static final String IMAGE_PROCESSING_TAG = "IMAGE_PROCESSING_FRAGMENT_TAG";
-    private static final String CAMERA_FRAGMENT_TAG = "CAMERA_FRAGMENT_TAG";
-
     private ActivityDashBinding activityDashBinding;
-    private ActivityResultLauncher<Uri> cameraLauncher;
     private ActivityResultLauncher<Intent> filePickerLauncher;
     private DashViewModel dashViewModel;
-
+    private final FragmentManager fragmentManager
+            = getSupportFragmentManager();
     //to prevent user from interacting while app doing some heavy work in background
 
     //for progress status rest
@@ -76,11 +76,13 @@ public class DashActivity extends AppCompatActivity {
 
 
         if (savedInstanceState == null) {
+            CameraFragment cameraFragment = new CameraFragment();
+            ImageProcessingFragment processingFragment = new ImageProcessingFragment();
 
-            getSupportFragmentManager().beginTransaction()
-                    //.add(R.id.fragmentContainer, new ImageProcessingFragment(), IMAGE_PROCESSING_TAG)
-                    .add(R.id.fragmentContainer, new CameraFragment(), CAMERA_FRAGMENT_TAG)
-                    //.hide(ObjectsCompat.requireNonNull(getSupportFragmentManager().findFragmentByTag(CAMERA_FRAGMENT_TAG)))
+            fragmentManager.beginTransaction()
+                    .add(R.id.fragmentContainer, cameraFragment, UserSettings.CAMERA_FRAGMENT)
+                    .hide(cameraFragment)
+                    .add(R.id.fragmentContainer, processingFragment, UserSettings.IMAGE_PROCESSING)
                     .commitNow();
         }
 
@@ -98,7 +100,7 @@ public class DashActivity extends AppCompatActivity {
         //this will get an URI (will be stored inside App's data storage /MyRIACaptured)
         //once camera button is pressed
         activityDashBinding.cameraButton.setOnClickListener(view -> {
-            switchToCameraFragment();
+            toggleCameraFragment();
             //dashViewModel.getCameraUri();
         });  // then we will observe
 
@@ -114,53 +116,62 @@ public class DashActivity extends AppCompatActivity {
         });
     }
 
-/*    private void initCameraFragment() {
-        getSupportFragmentManager().beginTransaction()
-                .add(R.id.fragmentContainer, new CameraFragment(), CAMERA_FRAGMENT_TAG)
-                .commit();
-    }
 
-    private void initImageProcessingFragment() {
-        getSupportFragmentManager().beginTransaction()
-                .add(R.id.fragmentContainer, new ImageProcessingFragment(), IMAGE_PROCESSING_TAG)
-                .commit();
-    }*/
+    private void toggleCameraFragment() {
 
-    public void switchToCameraFragment() {
-        FragmentManager fragmentManager = getSupportFragmentManager();
+        Fragment cameraFragment = fragmentManager.findFragmentByTag(UserSettings.CAMERA_FRAGMENT);
+        Fragment processingFragment = fragmentManager.findFragmentByTag(UserSettings.IMAGE_PROCESSING);
+
         FragmentTransaction transaction = fragmentManager.beginTransaction();
 
-        Fragment currentFragment = fragmentManager.findFragmentByTag(IMAGE_PROCESSING_TAG);
-        Fragment cameraFragment = fragmentManager.findFragmentByTag(CAMERA_FRAGMENT_TAG);
-
-        if (currentFragment != null) {
-            transaction.hide(currentFragment);
+        if (cameraFragment == null) {
+            // First time: create CameraFragment
+            cameraFragment = new CameraFragment();
+            transaction.add(R.id.fragmentContainer, cameraFragment, UserSettings.CAMERA_FRAGMENT)
+                    .show(cameraFragment);
         }
-
-        if (cameraFragment != null) {
+        else if (cameraFragment.isHidden()) {
             transaction.show(cameraFragment);
         }
 
+        if (processingFragment == null) {
+            // First time: create ImageProcessingFragment
+            processingFragment = new ImageProcessingFragment();
+            transaction.add(R.id.fragmentContainer, processingFragment, UserSettings.IMAGE_PROCESSING);
+        }
+
+        // Toggle logic
+        if (cameraFragment.isHidden()) {
+            transaction.hide(processingFragment).show(cameraFragment);
+            dashViewModel.getCameraState().setValue(CameraState.START); // Start camera
+        } else {
+            transaction.hide(cameraFragment).show(processingFragment);
+            dashViewModel.getCameraState().setValue(CameraState.STOP); // Start camera
+        }
         transaction.commit();
     }
 
-    public void switchToImageProcessingFragment() {
-        FragmentManager fragmentManager = getSupportFragmentManager();
+    private void switchToImageProcessingFragment() {
+
+        Fragment cameraFragment = fragmentManager.findFragmentByTag(UserSettings.CAMERA_FRAGMENT);
+        Fragment processingFragment = fragmentManager.findFragmentByTag(UserSettings.IMAGE_PROCESSING);
+
         FragmentTransaction transaction = fragmentManager.beginTransaction();
 
-        Fragment currentFragment = fragmentManager.findFragmentByTag(CAMERA_FRAGMENT_TAG);
-        Fragment imageProcessingFragment = fragmentManager.findFragmentByTag(IMAGE_PROCESSING_TAG);
-
-        if (currentFragment != null) {
-            transaction.hide(currentFragment);
+        if (processingFragment == null) {
+            processingFragment = new ImageProcessingFragment();
+            transaction.add(R.id.fragmentContainer, processingFragment, UserSettings.IMAGE_PROCESSING);
         }
 
-        if (imageProcessingFragment != null) {
-            transaction.show(imageProcessingFragment);
+        if (cameraFragment != null && !cameraFragment.isHidden()) {
+            transaction.hide(cameraFragment);
+            dashViewModel.getCameraState().setValue(CameraState.STOP); // Start camera
         }
 
+        transaction.show(processingFragment);
         transaction.commit();
     }
+
 
     private void observers(){
         dashViewModel.getPathsReady().observe(this, ready -> {
@@ -179,17 +190,6 @@ public class DashActivity extends AppCompatActivity {
                 }
             }
         });
-        //Camera Launcher
-        cameraLauncher = registerForActivityResult(
-                new ActivityResultContracts.TakePicture(),
-                result -> {
-                    if (result) {
-                        Uri uri = dashViewModel.getCameraUriLiveData().getValue();
-                        if (uri!=null){ // i don't know if null check matters here but just in case
-                            onResultFound(uri);
-                        }
-                    }
-                });
 
         //File Picker
         filePickerLauncher = registerForActivityResult(
@@ -199,12 +199,7 @@ public class DashActivity extends AppCompatActivity {
                         onResultFound(result.getData().getData()); // same as camera
                     }
                 });
-        // Observe camera URI
-        dashViewModel.getCameraUriLiveData().observe(this, uri -> {
-            if (uri != null) {
-                cameraLauncher.launch(uri); // launch camera with URI from repo
-            }
-        });
+
 
         dashViewModel.getProcessingState().observe(this, state-> {
 
