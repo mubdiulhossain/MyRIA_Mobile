@@ -10,7 +10,6 @@ import androidx.lifecycle.viewModelScope
 import com.mubdiul.myriamobile.models.UserSettings
 import com.mubdiul.myriamobile.repository.FileHandlingRepository
 import com.mubdiul.myriamobile.repository.FundusClassificationRepository
-import com.mubdiul.myriamobile.repository.ImageRepository
 import com.mubdiul.myriamobile.repository.PythonRepository
 import com.mubdiul.myriamobile.repository.Res50UNetRepository
 import com.mubdiul.myriamobile.utility.ProcessingState
@@ -24,79 +23,70 @@ class MainViewModel(
     private val _processingState = MutableLiveData<ProcessingState>()
     val processingState: LiveData<ProcessingState> get() = _processingState
 
+    private val _darkMode = MutableLiveData<Int>()
+    val darkMode: LiveData<Int> = _darkMode
+
     // this function loads the mask color settings stored from app folder, if not exists creates one
-    private suspend fun checkMaskSettings() : LinkedHashMap<String, Int>?  {
-
+    private suspend fun initSettings() : Boolean {
         try {
-            var savedMaskColors = repositoryFile.getMaskColor()
+            val result = repositoryFile.loadSettings()
+            _darkMode.value = UserSettings.uiSettings.darkModeConfig
 
-            if (savedMaskColors != null) {
-                return savedMaskColors
-            }
-            savedMaskColors = UserSettings.maskColorSettings
-            val result = repositoryFile.saveMaskColor(savedMaskColors)
-            return if (result) savedMaskColors else null
+
+            val captured = repositoryFile.createSubDirectory("MyRiaCaptured")
+                ?: throw IllegalStateException("captured folder failed to create")
+            val chosenImageTemp = repositoryFile.createSubDirectory("ChosenImageTemp")
+                ?: throw IllegalStateException("chosenImageTemp folder failed to create")
+            val rbv = repositoryFile.createSubDirectory("RBVOutputs")
+                ?: throw IllegalStateException("rbv folder failed to create")
+            val od = repositoryFile.createSubDirectory("ODOutputs")
+                ?: throw IllegalStateException("od folder failed to create")
+            val lesion = repositoryFile.createSubDirectory("LesionOutputs")
+                ?: throw IllegalStateException("lesion folder failed to create")
+            val overlay = repositoryFile.createSubDirectory("MaskOverlay")
+                ?: throw IllegalStateException("overlay folder failed to create")
+            val settings = repositoryFile.createSubDirectory("Settings")
+                ?: throw IllegalStateException("settings folder failed to create")
+
+            UserSettings.initImageDirs(
+                captured,
+                "$chosenImageTemp/${UserSettings.ORIGINAL_IMAGE_FILE_NAME}",
+                rbv,
+                od,
+                lesion,
+                "$overlay/${UserSettings.OVERLAY_IMAGE_FILE_NAME}",
+                settings
+            )
+
+            return result
         }
         catch (e: Exception) {
-            Log.i(TAG, "checkMaskSettings: $e")
-            return null
-        }
-    }
-    // same as mask settings, but for image settings.
-    private suspend fun checkImageSettings() :  LinkedHashMap<String, Double>? {
-        try {
-            var savedImageSettings = repositoryFile.getImageSettings()
-            if (savedImageSettings != null) {
-                return savedImageSettings
-            }
-            savedImageSettings = ImageRepository.defaultImageSettings()
-            val result = repositoryFile.saveImageSettings(savedImageSettings)
-
-            return if (result) savedImageSettings else null
-        }
-        catch (e : Exception) {
-            Log.i(TAG, "checkMaskSettings: $e")
-            return null
+            Log.i(TAG, "initSettings: $e")
+            return false
         }
     }
 
     fun initProcessingModules() {
         viewModelScope.launch {
             try {
-                val totalProcesses = 4
+                val totalProcesses = 3
 
                 var stepProcess = 1
 
-                updateProgressStatus(
-                    "Loading Settings...",
-                    stepProcess,
-                    totalProcesses
-                )
-
-                val maskSettings = checkMaskSettings()
-
-                if (maskSettings == null) {
-                    throw IllegalStateException("Mask Settings not found...")
-                }
-                val imageSettings = checkImageSettings()
-
-                if (imageSettings == null) {
-                    throw IllegalStateException("Image Settings not found.")
-                }
-
-                stepProcess++
                 updateProgressStatus(
                     "Loading image processing modules...",
                     stepProcess,
                     totalProcesses
                 )
 
+                if (!initSettings()) throw IllegalStateException("Failed to init settings, settings file might be corrupted or missing permissions.")
+
                 val isPythonSuccess = PythonRepository.initAndroidPythonHandler( //TODO()
-                    maskSettings,
+                    UserSettings.maskColorSettings,
                     640)
 
                 if (!isPythonSuccess) {
-                    throw IllegalStateException("Failed to init python")
+                    throw IllegalStateException("Failed to init python.")
                 }
 
                 stepProcess++

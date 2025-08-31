@@ -36,7 +36,7 @@ object AnimationHelpers {
     fun fadeInImage(imageView: ImageView) {
         imageView.post(Runnable {
             val fadeIn =
-                AnimationUtils.loadAnimation(imageView.getContext(), R.anim.fade_in)
+                AnimationUtils.loadAnimation(imageView.context, R.anim.fade_in)
             fadeIn.duration = imageViewFadeInDuration
 
             imageView.clearAnimation()

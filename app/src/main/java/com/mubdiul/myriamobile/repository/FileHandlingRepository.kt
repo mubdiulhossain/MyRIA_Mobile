@@ -8,15 +8,14 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.core.content.FileProvider
+import com.mubdiul.myriamobile.models.UserSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.BufferedWriter
+import org.opencv.android.Utils
+import org.opencv.core.CvType
+import org.opencv.core.Mat
 import java.io.File
 import java.io.FileOutputStream
-import java.io.FileReader
-import java.io.FileWriter
-import java.io.IOException
 
 class FileHandlingRepository private constructor(private val context: Context) {
 
@@ -37,6 +36,41 @@ class FileHandlingRepository private constructor(private val context: Context) {
             }
         }
     }
+
+    suspend fun saveSettings() = withContext(Dispatchers.IO) {
+        try {
+            val settingsDirPath = createSubDirectory("Settings") ?: return@withContext false
+            val settingsFile = File(settingsDirPath, "settings.json")
+
+            settingsFile.writeText(UserSettings.toJson())
+            true
+        }
+        catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    suspend fun loadSettings(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val settingsDirPath = createSubDirectory("Settings") ?: return@withContext false
+            val settingsFile = File(settingsDirPath, "settings.json")
+
+            if (!settingsFile.exists()) {
+                settingsFile.writeText(UserSettings.toJson())
+                return@withContext true
+            }
+
+            val json = settingsFile.readText()
+            UserSettings.fromJson(json)
+            true
+        }
+        catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
     //TODO() USE DISPATCHERS.IO FOR EVERY IO
 
     suspend fun createSubDirectory(directoryName: String): String? = withContext(Dispatchers.IO) {
@@ -55,7 +89,7 @@ class FileHandlingRepository private constructor(private val context: Context) {
         return if (cut != -1) path.substring(cut + 1) else path
     }
 
-    suspend fun getFileName(uri: Uri): String? = withContext(Dispatchers.Default) {
+    suspend fun getFileName(uri: Uri): String = withContext(Dispatchers.Default) {
         var name: String? = null
         val cursor = context.contentResolver.query(uri, null, null, null, null)
         cursor?.use {
@@ -66,89 +100,7 @@ class FileHandlingRepository private constructor(private val context: Context) {
                 }
             }
         }
-        return@withContext name
-    }
-
-    suspend fun saveMaskColor(colorCodes: LinkedHashMap<String, Int>): Boolean =
-        saveSettingsMapToFile(
-            "maskColorPref",
-            "maskColorConfig.conf",
-            colorCodes
-        )
-
-    suspend fun saveImageSettings(imageSettings: LinkedHashMap<String, Double>): Boolean =
-        saveSettingsMapToFile(
-            "imageSettingPref",
-            "imageSettingPref.conf",
-            imageSettings
-        )
-
-    suspend fun getImageSettings(): LinkedHashMap<String, Double>? =
-        readSettingsFileToMap(
-            "imageSettingPref",
-            "imageSettingPref.conf"
-        ) { it.toDoubleOrNull() ?: 0.0 }
-
-    suspend fun getMaskColor(): LinkedHashMap<String, Int>? =
-        readSettingsFileToMap(
-            "maskColorPref",
-            "maskColorConfig.conf"
-        ) { it.toIntOrNull() ?: 0 }
-
-    // Helper to write LinkedHashMap<String, T> to a file with "key:value" lines
-    //e.g, for mask and image
-    private suspend fun <T> saveSettingsMapToFile(
-        directoryName: String,
-        fileName: String,
-        data: LinkedHashMap<String, T>
-    ): Boolean = withContext(Dispatchers.IO) {
-        val dir = context.getDir(directoryName, Context.MODE_PRIVATE)
-        val file = File(dir, fileName)
-
-        try {
-            BufferedWriter(FileWriter(file, false)).use { bw ->
-                data.forEach { (key, value) ->
-                    bw.write("$key:$value")
-                    bw.newLine()
-                }
-            }
-            true
-        } catch (e: IOException) {
-            Log.e(TAG, "Error saving $fileName", e)
-            false
-        }
-    }
-
-    // Helper to read LinkedHashMap<String, T> from a file with "key:value" lines
-    private suspend fun <T> readSettingsFileToMap(
-        directoryName: String,
-        fileName: String,
-        parseValue: (String) -> T?
-    ): LinkedHashMap<String, T>? = withContext(Dispatchers.IO) {
-
-        val dir = context.getDir(directoryName, Context.MODE_PRIVATE)
-        val file = File(dir, fileName)
-        if (!file.exists()) {
-            Log.i(TAG, "$fileName not found in $directoryName")
-            null
-        }
-
-        try {
-            val map = LinkedHashMap<String, T>()
-            BufferedReader(FileReader(file)).use { br ->
-                br.lineSequence().forEach { line ->
-                    val parts = line.split(":")
-                    if (parts.size == 2) {
-                        val value = parseValue(parts[1])
-                        if (value != null) map[parts[0]] = value
-                    }
-                }
-            }
-            map
-        } catch (e: IOException) {
-            Log.e(TAG, "Error reading $fileName", e)
-            null
-        }
+        return@withContext name ?: "Fundus Image"
     }
 
     // Only for camera, returns a URI where the image will be saved
@@ -171,7 +123,21 @@ class FileHandlingRepository private constructor(private val context: Context) {
             null
         }
     }
+    suspend fun loadImageFromStorage(uri: Uri): Bitmap?
+            = withContext(Dispatchers.IO) {
+        try {
+            context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                BitmapFactory.decodeStream(inputStream, null, BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                })
 
+                //TODO() resize max scale
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to load URI to Bitmap", e)
+            null
+        }
+    }
     suspend fun deleteSavedImages(imagesToBeDeleted: LinkedHashMap<String, String>): Boolean
             = withContext(Dispatchers.IO) {
         var allDeleted = true
@@ -202,8 +168,43 @@ class FileHandlingRepository private constructor(private val context: Context) {
             null
         }
     }
-    suspend fun copyFileToInternalStorage(uri: Uri, newDirName: String, newFileName: String? = null): String?
-            =withContext(Dispatchers.IO){
+
+    suspend fun loadMatFromURI(context: Context, uri: Uri): Mat?
+    = withContext(Dispatchers.IO) {
+        try {
+            // Load Bitmap from URI in ARGB_8888 config
+            val options = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val inputStream = context.contentResolver.openInputStream(uri) ?: return@withContext null
+            val bitmap = BitmapFactory.decodeStream(inputStream, null, options)
+            inputStream.close()
+
+            if (bitmap == null) return@withContext null
+
+            // Convert Bitmap to OpenCV Mat
+            val mat = Mat(bitmap.height, bitmap.width, CvType.CV_8UC4) // ARGB -> 4 channels
+            Utils.bitmapToMat(bitmap, mat)
+
+            // Optional: Convert ARGB to BGR if needed
+            val matBGR = Mat()
+            org.opencv.imgproc.Imgproc.cvtColor(mat, matBGR, org.opencv.imgproc.Imgproc.COLOR_RGBA2BGR)
+            mat.release()
+
+            matBGR // return BGR Mat in uint8 0-255
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+
+    suspend fun copyFileToInternalStorage(
+        uri: Uri,
+        newDirName: String,
+        newFileName: String = "original_fundus.png"
+    ): String? = withContext(Dispatchers.IO){
+
         val returnCursor = context.contentResolver.query(
             uri,
             arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
@@ -211,78 +212,46 @@ class FileHandlingRepository private constructor(private val context: Context) {
         )
 
         var name: String? = null
+
         returnCursor?.use {
             if (it.moveToFirst()) {
                 name = it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
             }
         }
 
-        val finalName = newFileName ?: name
+        val finalName = name ?: newFileName
         val outputDir = if (newDirName.isNotEmpty()) {
             val dir = File(context.filesDir, newDirName)
             if (!dir.exists()) dir.mkdir()
             dir
         } else context.filesDir
 
-        val safeName = finalName?.let { sanitizeFileName(it) } ?: "original_fundus.png"
-        val output = File(outputDir, safeName)
+        val output = File(outputDir, sanitizeFileName(finalName))
 
         try {
             context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                // 1. Decode the image bytes from the input stream into a Bitmap object.
+
                 val originalBitmap = BitmapFactory.decodeStream(inputStream)
-                inputStream.close() // Close the input stream as we no longer need it.
+                inputStream.close()
 
                 if (originalBitmap == null) {
                     Log.e(TAG, "Failed to decode original image into a Bitmap.")
                     return@use null
                 }
 
-                // 2. Open a new FileOutputStream for the output PNG file.
                 FileOutputStream(output).use { outputStream ->
-                    // 3. Compress the Bitmap as a PNG and write it to the output stream.
                     originalBitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
-
-                    // 4. Flush and sync to ensure the data is written to disk.
                     outputStream.flush()
                     outputStream.fd.sync()
                 }
 
-                // 5. Recycle the Bitmap to free up memory.
                 originalBitmap.recycle()
-
-                // Return the path of the newly created PNG file.
                 return@withContext output.absolutePath
             }
-
-
         } catch (e: Exception) {
             Log.e(TAG, "Error converting and saving image as PNG: ${e.message}")
             return@withContext null
         }
-        /*
-        TODO() may needed for tiff
-        try {
-            context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                FileOutputStream(output).use { outputStream ->
-                    val buffer = ByteArray(1024)
-                    var read: Int
-                    while (inputStream.read(buffer).also { read = it } != -1) {
-                        outputStream.write(buffer, 0, read)
-                    }
-                    // Ensures all data is written to the file system.
-                    outputStream.flush()
-                    outputStream.fd.sync()
-                }
-            }
-            return@withContext output.absolutePath
-        } catch (e: Exception) {
-            Log.e(TAG, "Exception in copyFileToInternalStorage: ${e.message}")
-        }
-
-        return@withContext null
-        */
-
     }
     fun sanitizeFileName(name: String): String {
         // Keep letters, numbers, underscores, hyphens, and dots

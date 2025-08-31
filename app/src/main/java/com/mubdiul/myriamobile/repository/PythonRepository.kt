@@ -200,7 +200,7 @@ object PythonRepository {
     // Generates overlay, takes the path reference, then returns the generate overlay's absolute path
     suspend fun generateOverlayForDash(
         maskAbsolutePaths: Array<String>,
-        overlayMaskFolder: String
+        overlayAbsPath: String
     ) : String?
     = withContext(pythonDispatcher) {
 
@@ -210,7 +210,7 @@ object PythonRepository {
 
         val absolutePath = pyMain.callAttr(
             "overlay_masks_on_image",
-            maskAbsolutePaths, overlayMaskFolder
+            maskAbsolutePaths, overlayAbsPath
         ).toJava(String::class.java) as String?
 
         return@withContext absolutePath

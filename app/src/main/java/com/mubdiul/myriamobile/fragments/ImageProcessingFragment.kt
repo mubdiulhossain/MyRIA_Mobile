@@ -21,17 +21,17 @@ import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
 import com.mubdiul.myriamobile.databinding.FragmentImageProcessingBinding
 import com.mubdiul.myriamobile.utility.AnimationHelpers
-import com.mubdiul.myriamobile.view_models.DashViewModel
+import com.mubdiul.myriamobile.view_models.DashViewModelV2
 import com.mubdiul.myriamobile.view_models.ImageData
 import kotlinx.coroutines.launch
+import java.net.URI
 
 class ImageProcessingFragment : Fragment() {
 
     private var _binding: FragmentImageProcessingBinding? = null
     private val binding get() = _binding!!
     private val TAG = "ImageProcessingFragment"
-    private val viewModel : DashViewModel by activityViewModels()
-
+    private val viewModel : DashViewModelV2 by activityViewModels()
     private var viewImageLastClickTime = 0L
     private val aProcessIsOnGoing = false
 
@@ -40,7 +40,9 @@ class ImageProcessingFragment : Fragment() {
         savedInstanceState: Bundle?
     ): View {
         // Inflate the layout using the generated binding class
-        _binding = FragmentImageProcessingBinding.inflate(inflater, container, false)
+        _binding = FragmentImageProcessingBinding.inflate(
+            inflater, container, false
+        )
 
         return binding.root
     }
@@ -49,12 +51,13 @@ class ImageProcessingFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         // You can now access all views safely using the 'binding' property
         // this button will start process the retinal image
-        binding.processImageButton.setOnClickListener ({ v -> 
+        binding.processImageButton.setOnClickListener { v ->
             processButtonPressed()
             Log.i(TAG, "onViewCreated: Works")
-        })
+        }
         //TODO() file permission if needed (though it was done in MainActivity
 
+        buttonListeners()
         setupObservers()
     }
 
@@ -63,36 +66,53 @@ class ImageProcessingFragment : Fragment() {
         // It's crucial to set the binding variable to null to avoid memory leaks
         _binding = null
     }
-
+    private fun buttonListeners() {
+        binding.checkboxSeg.setOnCheckedChangeListener { _, isChecked ->
+            viewModel.updateRBVChecked(
+                isChecked
+                )
+        }
+        binding.checkboxOD.setOnCheckedChangeListener { _, isChecked ->
+            viewModel.updateODChecked(
+                isChecked
+            )
+        }
+        binding.checkboxLesion.setOnCheckedChangeListener { _, isChecked ->
+            viewModel.updateLesionChecked(
+                isChecked
+            )
+        }
+    }
     private fun setupObservers() {
 
-        val openImageClickListener = View.OnClickListener { v: View? ->
+        val openImageClickListener = View.OnClickListener { _: View? ->
             if (SystemClock.elapsedRealtime() - viewImageLastClickTime < 1000) {
                 return@OnClickListener
             }
             viewImageLastClickTime = SystemClock.elapsedRealtime()
-            //viewFullScreenImage(LinkedHashMap<String?, String?>())
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
 
-            viewModel.originalImageLiveData.observe(viewLifecycleOwner, Observer { imageData: ImageData? ->
+            viewModel.originalImageLiveData.observe(
+                viewLifecycleOwner, Observer { imageData: ImageData? ->
 
                 AnimationHelpers.clearGlideImage(binding.imageViewOverlay)
                 if (imageData == null) { // status will be update from view model
                     AnimationHelpers.clearGlideImage(binding.imageViewOriginal)
-                    binding.imageContainerFrameLayout.setOnClickListener(null)
+                    binding.imageViewOriginal.setOnClickListener(null)
                     return@Observer
                 }
                 loadImage(
                     binding.imageViewOriginal,
                     imageData.imageBitmap,
-                    false,
-                    { binding.imageContainerFrameLayout.setOnClickListener(openImageClickListener) }
-                )
+                    false
+                ) { binding.imageViewOriginal.setOnClickListener(openImageClickListener) }
             })
 
-            viewModel.processedImageLiveData.observe(viewLifecycleOwner, Observer { overlayBitmap: Bitmap? ->
+            viewModel.processedImageLiveData.observe(
+                viewLifecycleOwner, Observer { overlayBitmap: Bitmap? ->
+
                 if (overlayBitmap == null) { // status will be updated from view model
                     AnimationHelpers.fadeOutImage(binding.imageViewOverlay)
                     return@Observer
@@ -103,10 +123,19 @@ class ImageProcessingFragment : Fragment() {
                     true,
                     null
                 )
+
             })
         }
     }
-    fun loadImage(
+
+    fun loadImageBeforePreprocessing(uri: URI) {
+        Glide.with(this)
+            .load(uri)
+            .transition(DrawableTransitionOptions.withCrossFade())
+            .into(binding.imageViewOriginal)
+    }
+
+    private fun loadImage(
         imageView: ImageView,
         bitmap: Bitmap?,
         animate: Boolean,
@@ -147,10 +176,10 @@ class ImageProcessingFragment : Fragment() {
                     }
                 })
 
-        if (animate) {
-            builder = builder.transition(DrawableTransitionOptions.withCrossFade())
+        builder = if (animate) {
+            builder.transition(DrawableTransitionOptions.withCrossFade())
         } else {
-            builder = builder.dontAnimate()
+            builder.dontAnimate()
         }
         builder.into(imageView)
     }
@@ -158,7 +187,7 @@ class ImageProcessingFragment : Fragment() {
         if (binding.processImageLayout.isEnabled) {
             //TODO() utility.deleteSavedImage(imagesSavedToBeDeletedFromStorage);
             //TODO() imagesSavedToBeDeletedFromStorage = new LinkedHashMap<>();
-            binding.imageContainerFrameLayout.setOnClickListener(null)
+            binding.imageViewOriginal.setOnClickListener(null)
 
             binding.processImageLayout.visibility = View.GONE
             binding.processImageButton.visibility = View.GONE
@@ -198,34 +227,11 @@ class ImageProcessingFragment : Fragment() {
         }
     }
     private fun processButtonPressed() {
-
-        val isRBVChecked: Boolean = binding.checkboxSeg.isChecked
-        val isODChecked: Boolean = binding.checkboxOD.isChecked
-        val isLesionChecked: Boolean = binding.checkboxLesion.isChecked
-
         //We need to wait for the status to reset. so we ask it to reset from here
         //then once it is done it will execute this fragment's task
         viewModel.resetProgressAndStartTask {
-
-            if (!isRBVChecked && !isODChecked && !isLesionChecked) {
-                /*val builder = AlertDialog.Builder(this)
-                builder.setMessage("Select at least one option!")
-                    .setCancelable(false)
-                    .setPositiveButton(
-                        "OK"
-                    ) { dialog: DialogInterface?, id: Int -> }
-                    .create()
-                    .show()*/
-
-                return@resetProgressAndStartTask
-            }
-
             Log.i(TAG, "Fade-in finished, now starting next operation...")
-            viewModel.processedButtonPressed(
-                isRBVChecked,
-                isODChecked,
-                isLesionChecked
-            )
+            viewModel.runProcess()
         }
     }
 }

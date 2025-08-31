@@ -11,10 +11,12 @@ import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.app.ActivityCompat;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.mubdiul.myriamobile.databinding.ActivityMainBinding;
+import com.mubdiul.myriamobile.models.UserSettings;
 import com.mubdiul.myriamobile.repository.FileHandlingRepository;
 import com.mubdiul.myriamobile.utility.ProcessingState;
 import com.mubdiul.myriamobile.view_models.MainViewModel;
@@ -77,7 +79,6 @@ public class MainActivity extends AppCompatActivity {
     private void init()
     {
         activityMainBinding.circularProgressIndicator.setVisibility(View.VISIBLE);
-        activityMainBinding.circularProgressIndicator.setProgress(0);
         activityMainBinding.loadingTextInfo.setText(R.string.loading);
         activityMainBinding.progressText.setText(
                 String.format(
@@ -103,7 +104,6 @@ public class MainActivity extends AppCompatActivity {
                 this,
                 mainViewModelFactory
         ).get(MainViewModel.class);
-        activityMainBinding.circularProgressIndicator.setProgress(0);
         activityMainBinding.circularProgressIndicator.setVisibility(View.VISIBLE);
         mainViewModel.initProcessingModules();
         observeHandlerProgress();
@@ -111,20 +111,38 @@ public class MainActivity extends AppCompatActivity {
 
     private void observeHandlerProgress()
     {
+
+        mainViewModel.getDarkMode().observe(this, darkConfig-> {
+
+            if (darkConfig == AppCompatDelegate.getDefaultNightMode()){
+                return;
+            }
+            AppCompatDelegate.setDefaultNightMode(
+                    UserSettings.INSTANCE.getUiSettings().getDarkModeConfig()
+            );
+
+            /*applyThemeWithFade(
+                    ((ViewGroup) this.findViewById(android.R.id.content)).getChildAt(0)
+            );*/
+        });
+
         mainViewModel.getProcessingState().observe(this, state-> {
             switch (state) {
                 case ProcessingState.CurrentProgress currentProgress -> {
                     activityMainBinding.loadingTextInfo.setText(currentProgress.getTitle());
-                    int percentage = (int) currentProgress.getPercentage();
 
                     activityMainBinding.progressText.setText(
                             String.format(
                                     getString(R.string.progress_percentage),
                                     currentProgress.getPercentage()
                             ));
-                    activityMainBinding.circularProgressIndicator.setProgress(percentage);
                 }
                 case ProcessingState.Issues issues -> {
+                    activityMainBinding.circularProgressIndicator.setVisibility(View.GONE);
+                    activityMainBinding.progressText.setVisibility(View.GONE);
+                    activityMainBinding.loadingTextInfo.setVisibility(View.VISIBLE);
+
+                    activityMainBinding.progressText.setText(null);
                     activityMainBinding.loadingTextInfo.setText(issues.getFailedModules().get(0));
                 }
                 case ProcessingState.CompletedProgress completedProgress -> {
@@ -140,6 +158,28 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         });
+    }
+    public void applyThemeWithFade(final View root) {
+        //final View root = ((ViewGroup) this.findViewById(android.R.id.content)).getChildAt(0);
+        if (root != null) {
+            root.animate()
+                    .alpha(0f) // fade out
+                    .setDuration(500)
+                    .withEndAction(() -> {
+                        // Switch theme
+                        AppCompatDelegate.setDefaultNightMode(
+                                UserSettings.INSTANCE.getUiSettings().getDarkModeConfig()
+                        );
+
+                        // Immediately reset alpha and fade in
+                        root.setAlpha(0f);
+                        root.animate()
+                                .alpha(1f)
+                                .setDuration(500)
+                                .start();
+                    })
+                    .start();
+        }
     }
 
     public static String[] storage_permissions = {
@@ -169,7 +209,6 @@ public class MainActivity extends AppCompatActivity {
                         getString(R.string.progress_percentage),
                         100f
                 ));
-        activityMainBinding.circularProgressIndicator.setProgress(100);
     }
     private void progressIssue(String text)
     {
@@ -179,7 +218,6 @@ public class MainActivity extends AppCompatActivity {
                         getString(R.string.progress_percentage),
                         0f
                 ));
-        activityMainBinding.circularProgressIndicator.setProgress(0);
         activityMainBinding.circularProgressIndicator.setVisibility(View.INVISIBLE);
     }
 }

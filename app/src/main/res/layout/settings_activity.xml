@@ -46,6 +46,7 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:padding="10dp"
                         android:orientation="vertical">
 
                         <LinearLayout
@@ -57,30 +58,35 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:text="@string/mask_colors"
-                                android:layout_gravity="start"
+                                android:layout_gravity="start|center"
+                                android:layout_marginStart="10dp"
+                                android:layout_marginEnd="10dp"
                                 android:layout_weight="2"
-                                android:textStyle="bold"
-                                android:padding="10dp"
                                 android:textSize="20sp"/>
                             <ImageButton
                                 android:id="@+id/colorResetButton"
                                 android:layout_width="wrap_content"
-                                android:layout_height="match_parent"
-                                android:minWidth="48dp"
-                                android:minHeight="48dp"
+                                android:layout_height="wrap_content"
+                                android:minWidth="32dp"
+                                android:minHeight="32dp"
                                 android:contentDescription="@string/reset_settings"
-                                android:padding="10dp"
                                 android:src="@drawable/ic_baseline_refresh_24" />
 
                         </LinearLayout>
-
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="0.5dp"
+                            android:background="?attr/colorOnSurfaceVariant"
+                            android:layout_marginStart="15dp"
+                            android:layout_marginEnd="15dp"
+                            android:layout_marginTop="5dp"
+                            android:layout_marginBottom="5dp"/>
                         <LinearLayout
                             android:id="@+id/maskColorSettingsLinearLayout"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="25dp"
-                            android:layout_marginEnd="20dp"
-                            android:layout_marginBottom="20dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
                             android:layout_gravity="center"
                             android:visibility="visible"
                             android:orientation="vertical">
@@ -100,6 +106,7 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:padding="10dp"
                         android:orientation="vertical">
 
                         <LinearLayout
@@ -111,37 +118,54 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:text="@string/image_settings"
-                                android:layout_gravity="start"
-                                android:textStyle="bold"
+                                android:layout_gravity="start|center"
+                                android:layout_marginStart="10dp"
+                                android:layout_marginEnd="10dp"
                                 android:layout_weight="1"
-                                android:padding="10dp"
                                 android:textSize="20sp"/>
                             <ImageButton
                                 android:id="@+id/resetImageSettingsButton"
                                 android:layout_width="wrap_content"
-                                android:layout_height="match_parent"
-                                android:minWidth="48dp"
-                                android:minHeight="48dp"
+                                android:layout_height="wrap_content"
+                                android:minWidth="32dp"
+                                android:minHeight="32dp"
                                 android:contentDescription="@string/reset_settings"
-                                android:padding="10dp"
                                 android:src="@drawable/ic_baseline_refresh_24" />
 
                         </LinearLayout>
-
-                        <CheckBox
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="0.5dp"
+                            android:background="?attr/colorOnSurfaceVariant"
+                            android:layout_marginStart="15dp"
+                            android:layout_marginEnd="15dp"
+                            android:layout_marginTop="5dp"
+                            android:layout_marginBottom="5dp"/>
+                        <com.google.android.material.checkbox.MaterialCheckBox
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:id="@+id/identifyROICheckbox"
-                            android:padding="10dp"
+                            android:paddingStart="10dp"
+                            android:paddingTop="5dp"
+                            android:paddingBottom="5dp"
+
+                            android:paddingEnd="10dp"
+                            android:layoutDirection="rtl"
+                            android:minHeight="0dp"
                             android:layout_marginStart="10dp"
                             android:layout_marginEnd="10dp"
                             android:text="@string/identify_region_of_interest"/>
 
-                        <CheckBox
+                        <com.google.android.material.checkbox.MaterialCheckBox
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:id="@+id/odDLAssistCheckBox"
-                            android:padding="10dp"
+                            android:paddingStart="10dp"
+                            android:paddingTop="5dp"
+                            android:paddingBottom="5dp"
+                            android:paddingEnd="10dp"
+                            android:layoutDirection="rtl"
+                            android:minHeight="0dp"
                             android:layout_marginStart="10dp"
                             android:layout_marginEnd="10dp"
                             android:text="@string/optic_disc_dl_assist"/>
@@ -149,7 +173,10 @@
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:padding="10dp"
+                            android:paddingStart="10dp"
+                            android:paddingTop="5dp"
+                            android:paddingBottom="5dp"
+                            android:paddingEnd="10dp"
                             android:layout_marginStart="10dp"
                             android:layout_marginEnd="10dp"
                             android:orientation="vertical">
@@ -165,6 +192,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
+
                                     android:id="@+id/textViewResizeSeekLabel"/>
                                 <SeekBar
                                     android:layout_width="match_parent"
@@ -175,6 +203,154 @@
                             </LinearLayout>
 
                         </LinearLayout>
+
+                    </LinearLayout>
+
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    app:cardElevation="10dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:padding="10dp"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:text="UI Settings"
+                                android:layout_gravity="start|center"
+                                android:layout_marginStart="10dp"
+                                android:layout_marginEnd="10dp"
+
+                                android:layout_weight="1"
+                                android:textSize="20sp"/>
+                            <ImageButton
+                                android:id="@+id/resetDefaultUI"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:minWidth="32dp"
+                                android:minHeight="32dp"
+                                android:contentDescription="@string/reset_settings"
+                                android:padding="10dp"
+                                android:src="@drawable/ic_baseline_refresh_24" />
+
+                        </LinearLayout>
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="0.5dp"
+                            android:background="?attr/colorOnSurfaceVariant"
+                            android:layout_marginStart="15dp"
+                            android:layout_marginEnd="15dp"
+                            android:layout_marginTop="5dp"
+                            android:layout_marginBottom="5dp"/>
+
+                        <com.google.android.material.checkbox.MaterialCheckBox
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:id="@+id/autoHideErrorStatus"
+                            android:paddingStart="10dp"
+                            android:paddingTop="5dp"
+
+                            android:paddingBottom="5dp"
+                            android:paddingEnd="10dp"
+                            android:layoutDirection="rtl"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:minHeight="0dp"
+                            android:text="Auto Hide Errors"/>
+
+                        <com.google.android.material.checkbox.MaterialCheckBox
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:id="@+id/autoHideCompletedProgress"
+                            android:paddingStart="10dp"
+                            android:paddingTop="5dp"
+                            android:paddingBottom="5dp"
+                            android:paddingEnd="10dp"
+                            android:minHeight="0dp"
+                            android:layoutDirection="rtl"
+
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:text="Auto Hide Complete Status"/>
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="0.5dp"
+                            android:background="?attr/colorOnSurfaceVariant"
+                            android:layout_marginStart="15dp"
+                            android:layout_marginEnd="15dp"
+                            android:layout_marginTop="5dp"
+                            android:layout_marginBottom="5dp"/>
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="10dp"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.textview.MaterialTextView
+                                android:layout_width="0dp"
+                                android:layout_weight="1"
+                                android:layout_height="wrap_content"
+                                android:paddingStart="10dp"
+                                android:gravity="center|start"
+                                android:paddingTop="5dp"
+                                android:paddingBottom="5dp"
+                                android:paddingEnd="10dp"
+                                android:text="Dark Mode"/>
+
+                            <RadioGroup
+                                android:id="@+id/themeModeGroup"
+                                android:gravity="end"
+                                android:layout_width="0dp"
+                                android:layout_weight="3"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal">
+
+                                <RadioButton
+                                    android:id="@+id/radioSystem"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:minHeight="0dp"
+                                    android:layout_marginStart="15dp"
+                                    android:text="System" />
+
+                                <RadioButton
+                                    android:id="@+id/radioDark"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:minHeight="0dp"
+                                    android:layout_marginStart="15dp"
+                                    android:text="Dark" />
+
+                                <RadioButton
+                                    android:layout_marginStart="15dp"
+                                    android:id="@+id/radioLight"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:minHeight="0dp"
+                                    android:text="Light" />
+                            </RadioGroup>
+                        </LinearLayout>
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="0.5dp"
+                            android:background="?attr/colorOnSurfaceVariant"
+                            android:layout_marginStart="15dp"
+                            android:layout_marginEnd="15dp"
+                            android:layout_marginTop="5dp"
+                            android:layout_marginBottom="5dp"/>
 
                     </LinearLayout>
 

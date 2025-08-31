@@ -23,9 +23,6 @@ class AndroidPythonHandler:
 
 			self.lesion_image_prefix = "lesion_output_"
 
-			self.overlay_image_name = "overlay_mask_transparent.png"
-
-
 			self.target_size_dl = (dl_image_res, dl_image_res)
 			self.num_class = num_class
 
@@ -329,7 +326,7 @@ class AndroidPythonHandler:
 			return json.dumps(saved_masks_path)
 
 
-	def overlay_masks_on_image(self, mask_paths, overlay_save_folder) -> str:
+	def overlay_masks_on_image(self, mask_paths, overlay_absolute_path) -> str:
 		
 		try:
 			if self.fundus_image is None:
@@ -375,9 +372,6 @@ class AndroidPythonHandler:
 					print(f"Error processing {mask_path} in {mask_paths}: {e}")
 					traceback.print_exc()
 					continue
-				
-
-			overlay_absolute_path = os.path.join(overlay_save_folder, self.overlay_image_name) 
 
 			if not filters.saveImageToPath(overlay, overlay_absolute_path):
 				raise ValueError(f"Failed to save overlay to {overlay_absolute_path}")		

@@ -2,7 +2,6 @@ package com.mubdiul.myriamobile.fragments
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.LayoutInflater
@@ -10,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
+import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
@@ -18,18 +18,19 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.TorchState
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
-import com.mubdiul.myriamobile.R
 import com.mubdiul.myriamobile.databinding.FragmentCameraBinding
 import com.mubdiul.myriamobile.models.UserSettings
 import com.mubdiul.myriamobile.utility.ClassificationState
 import com.mubdiul.myriamobile.utility.YuvToRgbConverter
 import com.mubdiul.myriamobile.view_models.CameraState
-import com.mubdiul.myriamobile.view_models.DashViewModel
+import com.mubdiul.myriamobile.view_models.DashViewModelV2
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -40,7 +41,7 @@ class CameraFragment : Fragment() {
     // View Binding for safe view access
     private var _binding: FragmentCameraBinding? = null
     private val binding get() = _binding!!
-    private val viewModel: DashViewModel by activityViewModels()
+    private val viewModel: DashViewModelV2 by activityViewModels()
     private lateinit var preview: Preview
     private lateinit var imageAnalysis: ImageAnalysis
 
@@ -53,20 +54,30 @@ class CameraFragment : Fragment() {
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
+
         if (isGranted) {
             Log.d(TAG, "Camera permission granted.")
             startCamera()
-        } else {
+        }
+        else {
             Log.e(TAG, "Camera permission denied.")
         }
+
     }
+    val resolutionSelector = ResolutionSelector.Builder()
+        .setAspectRatioStrategy(
+            AspectRatioStrategy(AspectRatio.RATIO_4_3, AspectRatioStrategy.FALLBACK_RULE_AUTO)
+        )
+        .build()
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
+
         _binding = FragmentCameraBinding.inflate(inflater, container, false)
         imageCapture = ImageCapture.Builder()
+            .setResolutionSelector(resolutionSelector)
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY) // fast capture
             .build()
         return binding.root
@@ -78,35 +89,37 @@ class CameraFragment : Fragment() {
 
         cameraExecutor = Executors.newSingleThreadExecutor()
 
-        // Check and request camera permission
-        if (ContextCompat.checkSelfPermission(
-                requireContext(),
-                Manifest.permission.CAMERA
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
-            startCamera()
-        } else {
-            requestPermissionLauncher.launch(Manifest.permission.CAMERA)
-        }
-
         setupListeners()
         setupObservers()
+        /*if (!isCameraRunning){
+            viewModel.cameraState.value = CameraState.START
+        }*/
     }
 
-/*    override fun onResume() {
+    override fun onResume() {
         super.onResume()
-        if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.CAMERA)
-            == PackageManager.PERMISSION_GRANTED
-        ) {
-            startCamera()
-        } else {
-            requestPermissionLauncher.launch(Manifest.permission.CAMERA)
+
+        /*if (!isCameraRunning){
+            viewModel.cameraState.value = CameraState.START
+        }*/
+        if (!isHidden){
+            if (!isCameraRunning) {
+                viewModel.cameraState.value = CameraState.START
+            }
         }
-    }*/
+        else {
+            if (isCameraRunning) { //redundant
+                viewModel.cameraState.value = CameraState.STOP
+            }
+        }
+    }
 
     override fun onStop() {
         super.onStop()
-        stopCamera()
+        //stopCamera()
+        if (isCameraRunning){
+            viewModel.cameraState.value = CameraState.STOP
+        }
     }
 
     override fun onDestroyView() {
@@ -116,27 +129,114 @@ class CameraFragment : Fragment() {
         _binding = null
     }
 
+    private fun setupObservers() {
+        viewLifecycleOwner.lifecycleScope.launch {
+
+            viewModel.cameraState.observe(viewLifecycleOwner) { state ->
+                when(state) {
+                    CameraState.START -> startCamera()
+                    CameraState.STOP -> stopCamera()
+                }
+            }
+
+            viewModel.classificationState.collect { state ->
+                when (state) {
+                    is ClassificationState.Fundus -> {
+                        binding.tvDetectionResult.text = "Fundus Image: Detected"
+                        //viewModel.getCameraUri() // generates URI and posts it to LiveData
+                        if (UserSettings.imageSettings.autoCaptureFundusImage) {
+                            captureFundusPhoto()
+                        }
+                    }
+                    is ClassificationState.NonFundus -> {
+                        binding.tvDetectionResult.text = "Fundus Image: Not Detected"
+                    }
+                    is ClassificationState.Uncertain -> {
+                        binding.tvDetectionResult.text = "Fundus Image: May Be?"
+                    }
+                    is ClassificationState.NotDetected -> {
+                        Log.i(TAG, "setupObservers: ${ClassificationState.NotDetected }")
+                    }
+                }
+            }
+        }
+    }
+    private fun setupListeners() {
+        // Flash Button
+        binding.btnFlash.setOnClickListener {
+            camera?.cameraControl?.enableTorch(camera?.cameraInfo?.torchState?.value == TorchState.OFF)
+        }
+
+        // Capture Button
+        binding.btnCapture.setOnClickListener {
+            captureFundusPhoto()
+        }
+    }
+    fun captureFundusPhoto() {
+        val file = File(requireContext().filesDir, "MyRiaCaptured/last_captured.png")
+        file.parentFile?.mkdirs()
+
+        val outputOptions = ImageCapture.OutputFileOptions.Builder(file).build()
+
+        imageCapture.takePicture(
+            outputOptions,
+            ContextCompat.getMainExecutor(requireContext()),
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    val uri = output.savedUri
+
+                    if (uri!=null) {
+                        //val uri = Uri.fromFile(file)
+                        Log.i(TAG, "High-res photo saved to: $uri")
+
+                        viewModel.loadPreprocessOriginal(uri) // pass the URI for later use
+                        viewModel.requestImageProcessingSwitch()
+                    }
+                    else{
+                        //TODO() show error
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    Log.e(TAG, "Photo capture failed: ${exception.message}")
+                }
+            }
+        )
+    }
+
     @OptIn(ExperimentalGetImage::class)
     private fun startCamera() {
+
+        if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissionLauncher.launch(Manifest.permission.CAMERA)
+            return
+        }
 
         if (isCameraRunning) {
             return
         }
 
         if (!::preview.isInitialized) {
-            preview = Preview.Builder().build().also {
-                it.surfaceProvider = binding.cameraPreviewView.surfaceProvider
-            }
+            preview = Preview.Builder()
+                .setResolutionSelector(resolutionSelector)
+                .build().also {
+                    it.surfaceProvider = binding.cameraPreviewView.surfaceProvider
+                }
         }
 
         if (!::imageAnalysis.isInitialized) {
+
             imageAnalysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
                 .also {
                     it.setAnalyzer(cameraExecutor) { imageProxy ->
-                        val bitmap = YuvToRgbConverter().yuvToRgb(imageProxy)
-                        viewModel.classifyCameraFundusImage(bitmap)
+                        if (UserSettings.imageSettings.doFundusClassification) {
+                            val bitmap = YuvToRgbConverter().yuvToRgb(imageProxy)
+                            viewModel.classifyCameraFundusImage(bitmap)
+                        }
                         imageProxy.close()
                     }
                 }
@@ -161,111 +261,11 @@ class CameraFragment : Fragment() {
                 )
                 isCameraRunning = true
             }
-            catch(exc: Exception) {
-                Log.e(TAG, "Use case binding failed", exc)
+            catch(e: Exception) {
+                Log.e(TAG, "Use case binding failed", e)
+                isCameraRunning = false
             }
         }, ContextCompat.getMainExecutor(requireContext()))
-    }
-
-
-    private fun setupObservers() {
-        viewLifecycleOwner.lifecycleScope.launch {
-
-            viewModel.cameraState.observe(viewLifecycleOwner) { state ->
-                when(state) {
-                    CameraState.START -> startCamera()
-                    CameraState.STOP -> stopCamera()
-                }
-            }
-
-            viewModel.classificationState.collect { state ->
-                when (state) {
-                    is ClassificationState.Fundus -> {
-                        binding.tvDetectionResult.text = "Fundus Image: Detected"
-                        //viewModel.getCameraUri() // generates URI and posts it to LiveData
-                        if (UserSettings.imageSettings.forceFundusClassification) {
-                            captureFundusPhoto()
-                        }
-                    }
-                    is ClassificationState.NonFundus -> {
-                        binding.tvDetectionResult.text = "Fundus Image: Not Detected"
-                    }
-                    is ClassificationState.Uncertain -> {
-                        binding.tvDetectionResult.text = "Fundus Image: May Be?"
-                    }
-                    is ClassificationState.NotDetected -> {
-                        Log.i(TAG, "setupObservers: ${ClassificationState.NotDetected }")
-                    }
-                }
-            }
-        }
-    }
-
-    private fun setupListeners() {
-        // Flash Button
-        binding.btnFlash.setOnClickListener {
-            camera?.cameraControl?.enableTorch(camera?.cameraInfo?.torchState?.value == TorchState.OFF)
-        }
-
-        // Capture Button
-        binding.btnCapture.setOnClickListener {
-            captureFundusPhoto()
-        }
-    }
-
-    fun captureFundusPhoto() {
-        val file = File(requireContext().filesDir, "MyRiaCaptured/last_captured.png")
-        file.parentFile?.mkdirs()
-
-        val outputOptions = ImageCapture.OutputFileOptions.Builder(file).build()
-
-        imageCapture.takePicture(
-            outputOptions,
-            ContextCompat.getMainExecutor(requireContext()),
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-
-                    val uri = Uri.fromFile(file)
-
-                    Log.i(TAG, "High-res photo saved to: $uri")
-
-                    viewModel.loadAndPreprocessChosenImage(uri) // pass the URI for later use
-
-                    // Switch fragment
-                    val fm = parentFragmentManager
-                    val transaction = fm.beginTransaction()
-
-                    // Hide camera fragment
-                    transaction.hide(this@CameraFragment)
-
-                    // Show existing ImageProcessingFragment or create if missing
-                    val processingFragment = fm.findFragmentByTag(UserSettings.IMAGE_PROCESSING)
-                        ?: ImageProcessingFragment()
-
-                    if (processingFragment.isAdded.not()) {
-                        transaction.add(R.id.fragmentContainer, processingFragment, UserSettings.IMAGE_PROCESSING)
-                    }
-                    else {
-                        transaction.show(processingFragment)
-                    }
-                    transaction.addToBackStack(null)
-                    transaction.commit()
-
-                    parentFragmentManager.beginTransaction()
-                        .hide(this@CameraFragment) // hide current Fragment
-                        .add(R.id.fragmentContainer, ImageProcessingFragment())
-                        .addToBackStack(null) // optional, so back button restores previous Fragment
-                        .commit()
-
-                    viewModel.cameraState.value = CameraState.STOP
-
-                }
-
-                override fun onError(exception: ImageCaptureException) {
-                    Log.e(TAG, "Photo capture failed: ${exception.message}")
-                }
-            }
-        )
     }
     private fun stopCamera() {
 
@@ -276,13 +276,9 @@ class CameraFragment : Fragment() {
         cameraProviderFuture.addListener({
             val cameraProvider = cameraProviderFuture.get()
             cameraProvider.unbindAll() // stops Preview + Analysis + Capture
+            isCameraRunning = false
         }, ContextCompat.getMainExecutor(requireContext()))
-
-        isCameraRunning = false
     }
-
-
-
     companion object {
         private const val TAG = "CameraFragment"
     }

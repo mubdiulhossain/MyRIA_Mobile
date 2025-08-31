@@ -5,6 +5,7 @@
     <string name="settings_text">Settings</string>
     <string name="fundus_image">Fundus Image</string>
     <string name="fundus_overlay">Fundus Overlay</string>
+    <string name="capture_or_load_text">Capture from camera or load from file.</string>
     <string name="segmentation">RBV</string>
     <string name="optic_disc">Optic Disc</string>
     <string name="lesion">Lesion</string>
@@ -15,7 +16,7 @@
     <string name="choose_image">Choose Image</string>
     <string name="de_select_all">De-select All</string>
     <string name="back">Go Back</string>
-    <string name="mask_colors">Mask Colors</string>
+    <string name="mask_colors">Feature Colors</string>
     <string name="image_settings">Image Settings</string>
     <string name="save">Save</string>
     <string name="reset_settings">Reset Settings</string>

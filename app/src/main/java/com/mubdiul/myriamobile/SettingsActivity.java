@@ -3,32 +3,35 @@ package com.mubdiul.myriamobile;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
-import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.cardview.widget.CardView;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.appcompat.view.ContextThemeWrapper;
+import androidx.lifecycle.ViewModelProvider;
 
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.textview.MaterialTextView;
 import com.mubdiul.myriamobile.databinding.SettingsActivityBinding;
-import com.mubdiul.myriamobile.utility.Utility;
+import com.mubdiul.myriamobile.models.UserSettings;
+import com.mubdiul.myriamobile.repository.FileHandlingRepository;
+import com.mubdiul.myriamobile.view_models.SettingsViewModel;
+import com.mubdiul.myriamobile.view_models.SettingsViewModelFactory;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 import yuku.ambilwarna.AmbilWarnaDialog;
 
 public class SettingsActivity extends AppCompatActivity {
 
-    //private final String TAG = "SettingsActivity";
-    private LinkedHashMap<String, String> textViewIdAndNames;
-    private LinkedHashMap<String, Integer> colorValues;
-    private LinkedHashMap<String, Double> imageSettings;
-    private Utility utility;
-
     private SettingsActivityBinding settingsActivityBinding;
+    private SettingsViewModel viewModel;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -37,13 +40,20 @@ public class SettingsActivity extends AppCompatActivity {
 
         setContentView(settingsActivityBinding.getRoot());
 
-        utility = new Utility();
 
-        textViewIdAndNames = utility.defaultTextViewIdAndNames();
-        //imageSettings = utility.defaultImageSettings();
+        FileHandlingRepository fileHandlingRepository =
+                FileHandlingRepository.Companion.getInstance(getApplicationContext());
 
-        colorValues   = utility.getMaskColor(SettingsActivity.this);
-        imageSettings = utility.getImageSettings(SettingsActivity.this);
+        SettingsViewModelFactory viewModelFactory =
+                new SettingsViewModelFactory(
+                        fileHandlingRepository
+                );
+
+
+        viewModel = new ViewModelProvider(
+                this,
+                viewModelFactory
+        ).get(SettingsViewModel.class);
 
         initMaskColorSettingLayout();
 
@@ -56,39 +66,116 @@ public class SettingsActivity extends AppCompatActivity {
 
         initImageSettingsView();
         imageSettingUpdates();
+        initUISettings();
 
+
+        listeners();
     }
 
-    @Override
-    public void onBackPressed()
-    {
-        boolean isSaved =  storeSettings();
-        if(isSaved)
-        {
-            super.onBackPressed();
+    private void initUISettings(){
+        int mode = UserSettings.INSTANCE.getUiSettings().getDarkModeConfig();
+
+        switch (mode) {
+            case AppCompatDelegate.MODE_NIGHT_YES:
+                settingsActivityBinding.radioDark.setChecked(true);
+                break;
+
+            case AppCompatDelegate.MODE_NIGHT_NO:
+                settingsActivityBinding.radioLight.setChecked(true);
+                break;
+
+            case AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM:
+            default:
+                settingsActivityBinding.radioSystem.setChecked(true);
+                break;
         }
-        else
-        {
-            Toast.makeText(SettingsActivity.this, "Failed to save in local storage!", Toast.LENGTH_LONG).show();
-        }
+
+        settingsActivityBinding.autoHideErrorStatus.setChecked(
+                UserSettings.INSTANCE.getUiSettings().getAutoHideErrorList()
+        );
+        settingsActivityBinding.autoHideCompletedProgress.setChecked(
+                UserSettings.INSTANCE.getUiSettings().getAutoHideCompleteStatus()
+        );
+;
+    }
+    private void listeners(){
+
+        settingsActivityBinding.themeModeGroup.setOnCheckedChangeListener((group, checkedId) -> {
+            if (checkedId == R.id.radioSystem) {
+                UserSettings.INSTANCE
+                        .getUiSettings()
+                        .setDarkModeConfig(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+            } else if (checkedId == R.id.radioDark) {
+                UserSettings.INSTANCE
+                        .getUiSettings().setDarkModeConfig(AppCompatDelegate.MODE_NIGHT_YES);
+            } else if (checkedId == R.id.radioLight) {
+                UserSettings.INSTANCE
+                        .getUiSettings().setDarkModeConfig(AppCompatDelegate.MODE_NIGHT_NO);
+            }
+            // Apply immediately
+            AppCompatDelegate.setDefaultNightMode(
+                    UserSettings.INSTANCE.getUiSettings().getDarkModeConfig()
+            );
+        });
+
+        // Add the callback
+        OnBackPressedCallback callback = new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                setEnabled(false); // disable to prevent double press
+                viewModel.saveSettingsToFile();
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, callback);
+        // Toolbar navigation click
+        settingsActivityBinding.toolbar.setNavigationOnClickListener(v -> {
+            v.setEnabled(false); // disable toolbar button to prevent double press
+            getOnBackPressedDispatcher().onBackPressed();
+        });
+        // Observe result from ViewModel
+        viewModel.getSettingsSaved().observe(this, saved -> {
+            if (saved != null) {
+                if (saved) {
+                    Toast.makeText(SettingsActivity.this, "All Saved", Toast.LENGTH_LONG).show();
+                    finish(); // finish activity instead of super.onBackPressed()
+
+                } else {
+                    Toast.makeText(SettingsActivity.this, "Failed to save in local storage!", Toast.LENGTH_LONG).show();
+                }
+                // Re-enable after handling
+                settingsActivityBinding.toolbar.setEnabled(true);
+                callback.setEnabled(true);
+                viewModel.getSettingsSaved().setValue(null); // reset
+            }
+        });
     }
     private void initImageSettingsView()
     {
-        settingsActivityBinding.identifyROICheckbox.setChecked(imageSettings.get("identify_roi") == 1d);
-        settingsActivityBinding.odDLAssistCheckBox.setChecked(imageSettings.get("od_dl_assists") == 1d);
+        settingsActivityBinding.identifyROICheckbox.setChecked(
+                UserSettings.INSTANCE.getImageSettings().getIdentifyROI()
+        );
+        settingsActivityBinding.odDLAssistCheckBox.setChecked(
+                UserSettings.INSTANCE.getImageSettings().getOdDlAssists()
+        );
 
-        int resize_value = (int) ((imageSettings.get("image_resize"))*100);
+        int resize_value = (int) (
+                (UserSettings.INSTANCE.getImageSettings().getResizeFactor())*100
+        );
         settingsActivityBinding.seekBarResizeSetting.setProgress(resize_value-25);
         settingsActivityBinding.textViewResizeSeekLabel.setText((resize_value)+"%");
     }
     private void imageSettingUpdates()
     {
         settingsActivityBinding.identifyROICheckbox.setOnCheckedChangeListener((compoundButton, b) -> {
-            imageSettings.put("identify_roi", (b ? 1d : 0d));
+            UserSettings.INSTANCE.getImageSettings().setIdentifyROISafe(b);
+            if (compoundButton.isChecked() != UserSettings.INSTANCE.getImageSettings().getIdentifyROI()) {
+                compoundButton.setChecked(UserSettings.INSTANCE.getImageSettings().getIdentifyROI());
+            }
         });
 
+
         settingsActivityBinding.odDLAssistCheckBox.setOnCheckedChangeListener((compoundButton, b) -> {
-            imageSettings.put("od_dl_assists", (b ? 1d : 0d));
+            UserSettings.INSTANCE.getImageSettings().setOdDlAssists(b);
         });
 
         settingsActivityBinding.seekBarResizeSetting.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -97,8 +184,7 @@ public class SettingsActivity extends AppCompatActivity {
             public void onStopTrackingTouch(SeekBar seekBar) {
                 // TODO Auto-generated method stub
                 double resize_value = (((double) seekBar.getProgress())+25)/100;
-                imageSettings.put("image_resize", resize_value);
-
+                UserSettings.INSTANCE.getImageSettings().setResizeFactor(resize_value);
             }
 
             @Override
@@ -120,7 +206,7 @@ public class SettingsActivity extends AppCompatActivity {
                 .setCancelable(true)
                 .setPositiveButton("Yes", (dialog, id) -> {
                     settingsActivityBinding.maskColorSettingsLinearLayout.removeAllViews();
-                    colorValues = utility.defaultMaskColorCodes();
+                    UserSettings.INSTANCE.resetMasksColorSettings();
                     initMaskColorSettingLayout();
                 })
                 .setNegativeButton("No", (dialog, id) -> {
@@ -136,7 +222,7 @@ public class SettingsActivity extends AppCompatActivity {
         builder.setMessage("Reset Image Settings to default?")
                 .setCancelable(true)
                 .setPositiveButton("Yes", (dialog, id) -> {
-                    imageSettings = utility.defaultImageSettings();
+                    UserSettings.INSTANCE.resetImageSettings();
                     initImageSettingsView();
                 })
                 .setNegativeButton("No", (dialog, id) -> {
@@ -146,35 +232,9 @@ public class SettingsActivity extends AppCompatActivity {
         AlertDialog alert = builder.create();
         alert.show();
     }
-    private boolean storeSettings()
-    {
-        boolean isMaskSuccessful          = utility.saveMaskColor(colorValues, SettingsActivity.this);
-        boolean isImageSettingsSuccessful = utility.saveImageSettings(imageSettings, SettingsActivity.this);
-
-        String toastText = "";
-
-        if (isMaskSuccessful && isImageSettingsSuccessful)
-        {
-            toastText = "All Saved!";
-        }
-        else
-        {
-            if (!isMaskSuccessful)
-            {
-                toastText = "Failed to save mask color data.";
-            }
-            if (!isImageSettingsSuccessful)
-            {
-                toastText = "Failed to save image settings.";
-            }
-        }
-        Toast.makeText(SettingsActivity.this, toastText, Toast.LENGTH_LONG).show();
-        return isMaskSuccessful && isImageSettingsSuccessful;
-    }
-
     private void initMaskColorSettingLayout()
     {
-        for (Map.Entry<String, Integer> pair : colorValues.entrySet())
+        for (Map.Entry<String, Integer> pair : UserSettings.INSTANCE.getMaskColorSettings().entrySet())
         {
             LinearLayout colorMaskInfoLayout = new LinearLayout(SettingsActivity.this);
 
@@ -183,42 +243,28 @@ public class SettingsActivity extends AppCompatActivity {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.HORIZONTAL);
 
-            layoutParams.setMargins(10, 20, 10, 20);
-            colorMaskInfoLayout.setLayoutParams(layoutParams);
+            layoutParams.setMargins(10, 0, 10, 0);
 
-            TextView maskNameText = new TextView(SettingsActivity.this);
+            colorMaskInfoLayout.setLayoutParams(layoutParams);
+            colorMaskInfoLayout.setPadding(10,10,10,10);
+            MaterialTextView maskNameText = new MaterialTextView(SettingsActivity.this);
 
             LinearLayout.LayoutParams textViewParam = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     1.0f);
+            textViewParam.gravity = Gravity.CENTER;
             maskNameText.setLayoutParams(textViewParam);
+            maskNameText.setMinHeight(0);
             maskNameText.setTextSize(TypedValue.COMPLEX_UNIT_SP,15);
-            maskNameText.setText(textViewIdAndNames.get(pair.getKey())+": ");
+            maskNameText.setText(UserSettings.INSTANCE.getDefaultIDsAndText().get(pair.getKey())+": ");
             maskNameText.setTag(pair.getKey());
 
             colorMaskInfoLayout.addView(maskNameText);
 
-            CardView maskColorPicker = new CardView(SettingsActivity.this);
-
-            LinearLayout.LayoutParams colorPickerParam = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.MATCH_PARENT);
-
-            colorPickerParam.setMargins(5,5, 5, 5);
-
-            maskColorPicker.setLayoutParams(colorPickerParam);
-            maskColorPicker.setMinimumWidth(144);
-            maskColorPicker.setUseCompatPadding(true);
-            maskColorPicker.setCardElevation(10);
-            maskColorPicker.setRadius(10);
-            maskColorPicker.setBackgroundColor(pair.getValue());
-            maskColorPicker.setTag(pair.getKey());
-
-            maskColorPicker.setOnClickListener(view -> showColorPickerDialog(view, pair.getValue()));
+            MaterialCardView maskColorPicker = getMaterialCardView(pair);
 
             colorMaskInfoLayout.addView(maskColorPicker);
-
             settingsActivityBinding.maskColorSettingsLinearLayout.addView(colorMaskInfoLayout);
 
             View view = new View(SettingsActivity.this);
@@ -233,6 +279,25 @@ public class SettingsActivity extends AppCompatActivity {
             settingsActivityBinding.maskColorSettingsLinearLayout.addView(view);
         }
     }
+
+    @NonNull
+    private MaterialCardView getMaterialCardView(Map.Entry<String, Integer> pair) {
+        MaterialCardView maskColorPicker = new MaterialCardView(
+                new ContextThemeWrapper(
+                        SettingsActivity.this,
+                        R.style.Widget_MyRIAMobile_CardButton
+                )
+        );
+        // Use card background color instead of view background
+        maskColorPicker.setCardBackgroundColor(pair.getValue());
+
+
+        maskColorPicker.setOnClickListener(view ->
+                showColorPickerDialog(view, pair.getValue())
+        );
+        return maskColorPicker;
+    }
+
     private void showColorPickerDialog(View view, Integer defaultColor)
     {
         new AmbilWarnaDialog(SettingsActivity.this, defaultColor, new AmbilWarnaDialog.OnAmbilWarnaListener() {
@@ -243,7 +308,7 @@ public class SettingsActivity extends AppCompatActivity {
 
             @Override
             public void onOk(AmbilWarnaDialog dialog, int color) {
-                colorValues.put(String.valueOf(view.getTag()), color);
+                UserSettings.INSTANCE.getMaskColorSettings().put(String.valueOf(view.getTag()), color);
                 view.setBackgroundColor(color);
             }
         }).show();

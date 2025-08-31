@@ -33,7 +33,9 @@ import androidx.core.content.ContextCompat;
 
 import com.bumptech.glide.Glide;
 import com.github.chrisbanes.photoview.PhotoView;
-import com.mubdiul.myriamobile.utility.Utility;
+import com.mubdiul.myriamobile.models.UserSettings;
+import com.mubdiul.myriamobile.repository.FileHandlingRepository;
+import com.mubdiul.myriamobile.utility.FundusProcessingAndroid;
 import com.mubdiul.myriamobile.utility.ZoomableRelativeLayout;
 
 import java.util.HashMap;
@@ -55,11 +57,10 @@ public class ViewImage extends AppCompatActivity {
     private final String TAG = "ViewImage";
     private LinkedHashMap<String, String> checkBoxIdAndNames;
 
-    private Utility utility;
-
     private LinkedHashMap<String, Integer> colorValues;
     private Long doubleTapLastClickTime;
 
+    private FileHandlingRepository fileHandlingRepository;
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -68,6 +69,8 @@ public class ViewImage extends AppCompatActivity {
                 WindowManager.LayoutParams.FLAG_FULLSCREEN);
         setContentView(R.layout.activity_view_image);
 
+        fileHandlingRepository =
+                FileHandlingRepository.Companion.getInstance(getApplicationContext());
 
         controlsLinearLayout = findViewById(R.id.controlsLinearLayout);
         checkboxControlLinearLayout = findViewById(R.id.checkboxControlLinearLayout);
@@ -78,12 +81,11 @@ public class ViewImage extends AppCompatActivity {
         progressSeekBarTextView = findViewById(R.id.progressSeekBarTextView);
         saveCurrentImageStateButton = findViewById(R.id.saveCurrentImageStateButton);
 
-        utility = new Utility();
         doubleTapLastClickTime = 0L;
 
-        colorValues = utility.getMaskColor(ViewImage.this);
+        colorValues = UserSettings.INSTANCE.getMaskColorSettings();
 
-        checkBoxIdAndNames = utility.defaultTextViewIdAndNames();
+        checkBoxIdAndNames = UserSettings.INSTANCE.getDefaultIDsAndText();
 
         deactivateControlLayout();
         seekBarUpdates();
@@ -245,11 +247,17 @@ public class ViewImage extends AppCompatActivity {
             LinkedHashMap<String, Bitmap> imageIDAndBitMapLinkedHashMap = new LinkedHashMap<>();
             for (Map.Entry<String, String> pair : imageIDAndSavePath.entrySet())
             {
-                Bitmap Image = utility.loadImageFromStorage(pair.getValue());
+                //TODO() this will moved to viewmodel
+                Bitmap Image = FundusProcessingAndroid.INSTANCE.loadImageFromStorage(pair.getValue());
 
                 if (!pair.getKey().equals("originalImage"))
                 {
-                    Image = utility.changeMaskColor(Image, Color.BLACK, colorValues.get(pair.getKey())) ;
+                    assert Image != null;
+                    Image = FundusProcessingAndroid.INSTANCE.changeMaskColor(
+                            Image,
+                            Color.BLACK,
+                            UserSettings.INSTANCE.getMaskColorSettings().get(pair.getKey())
+                    );
                 }
 
                 imageIDAndBitMapLinkedHashMap.put(pair.getKey(), Image);
@@ -350,7 +358,7 @@ public class ViewImage extends AppCompatActivity {
 
         executor.execute(() -> {
 
-            String savePath = utility.SaveImage(returnedBitmap);
+            String savePath = FundusProcessingAndroid.INSTANCE.saveImage(returnedBitmap);
 
             handler.post(() -> {
                 pdLoading.dismiss();

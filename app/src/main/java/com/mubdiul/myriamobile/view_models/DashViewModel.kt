@@ -11,9 +11,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
+import com.mubdiul.myriamobile.models.UserSettings
 import com.mubdiul.myriamobile.repository.FileHandlingRepository
 import com.mubdiul.myriamobile.repository.FundusClassificationRepository
-import com.mubdiul.myriamobile.repository.ImageRepository
 import com.mubdiul.myriamobile.repository.PythonRepository
 import com.mubdiul.myriamobile.repository.Res50UNetRepository
 import com.mubdiul.myriamobile.utility.ClassificationState
@@ -46,10 +46,8 @@ class DashViewModel(
 
     private val _originalImageLiveData = MutableLiveData<ImageData?>()
     val originalImageLiveData: LiveData<ImageData?> get() = _originalImageLiveData
-
     private val _processedImageLiveData = MutableLiveData<Bitmap?>()
     val processedImageLiveData: LiveData<Bitmap?> get() = _processedImageLiveData
-
     private val _processingState = MutableLiveData<ProcessingState>()
     val processingState: LiveData<ProcessingState> get() = _processingState
 
@@ -68,10 +66,9 @@ class DashViewModel(
     var overlayMaskAbsPath: String? = null
 
     //image settings
-    private var roiIdentify      = ImageRepository.defaultImageSettings()["identify_roi"] == 1.0 //1.0 = true
-    private var odDLAssists      = ImageRepository.defaultImageSettings()["od_dl_assists"] == 1.0
-    private var imageResizeValue = ImageRepository.defaultImageSettings()["image_resize"] ?: 0.5//quality value
-    private var isODSettingChanged = false
+    private var roiIdentify      = UserSettings.imageSettings.identifyROI
+    private var odDLAssists      = UserSettings.imageSettings.odDlAssists
+    private var imageResizeValue = UserSettings.imageSettings.resizeFactor
 
     private var frameCount = 0
     private val framesToSkip = 20
@@ -254,8 +251,6 @@ class DashViewModel(
                     allProcessedMaskPathsSoFar.clear()
                     currentProcessedMaskPaths.clear()
 
-                    resetSettingsTracker()
-
                     _processingState.value = ProcessingState.Issues(
                         listOfIssues
                     )
@@ -410,7 +405,6 @@ class DashViewModel(
                         _processingState.value = ProcessingState.CompletedProgress(
                             "No changed made!"
                         )
-                        resetSettingsTracker()
                         _processingState.value = ProcessingState.Issues(listOfIssues)
                         return@launch
                     }
@@ -633,10 +627,6 @@ class DashViewModel(
         //PythonRepository.closeDispatcher()// Free thread TODO()
     }
 
-    private fun resetSettingsTracker() {
-        isODSettingChanged = false
-        //isLesionSettingsChanged = false
-    }
     fun resetProgressAndStartTask(task: Runnable) {
         viewModelScope.launch {
             _showProgressEvent.send(task)
@@ -715,70 +705,57 @@ class DashViewModel(
             // Loading Image Settings: this error should not occur unless a permission is changed.
             // TODO() may need to make UI loading.
             try {
-                val imageSettings: LinkedHashMap<String, Double>? =
-                    repositoryFile.getImageSettings()
 
-                if (imageSettings.isNullOrEmpty()) {
-                    throw IllegalStateException("Couldn't fetch image settings update.")
+                //val a
+                if (imageResizeValue != UserSettings.imageSettings.resizeFactor) {
+                    //TODO() reload the current image and resize.
+
+                    imageResizeValue = UserSettings.imageSettings.resizeFactor
                 }
 
-                val odAssistSettings = (imageSettings["od_dl_assists"]) == 1.0
+                if (roiIdentify != UserSettings.imageSettings.identifyROI) {
 
-                //TODO() this two may need to ask user to update the current image. if so add that
-                // function
-                imageResizeValue = (imageSettings["image_resize"]) ?: imageResizeValue
-                roiIdentify      = (imageSettings["identify_roi"]) == 1.0
 
-                isODSettingChanged = odAssistSettings != odDLAssists
-                odDLAssists = odAssistSettings
-
-            }
-            catch (e: Exception) {
-                Log.i(TAG, "fetchSettings: $e")
-
-                _processingState.value  = ProcessingState.Issues(
-                    listOf(e.message ?: "Unknown Error")
-                )
-            }
-            try {
-
-                val maskSettings: LinkedHashMap<String, Int>? = repositoryFile.getMaskColor()
-
-                if (maskSettings.isNullOrEmpty())
-                {
-                    throw IllegalStateException("Couldn't fetch mask update.")
-                }
-                if (lastMaskColorSettings == maskSettings) {
-                    return@launch
+                    roiIdentify = UserSettings.imageSettings.identifyROI
                 }
 
-                val isMaskSettingsUpdate = PythonRepository.updateMaskColorsInHandler(
-                    maskSettings
-                )
-                if (!isMaskSettingsUpdate) {
-                    throw IllegalStateException("Couldn't save mask for overlay.")
+                if (odDLAssists != UserSettings.imageSettings.odDlAssists) {
+
+
+                    odDLAssists = UserSettings.imageSettings.odDlAssists
                 }
 
-                lastMaskColorSettings = maskSettings
+                if (lastMaskColorSettings != UserSettings.maskColorSettings) {
+                    val isMaskSettingsUpdate = PythonRepository.updateMaskColorsInHandler(
+                        UserSettings.maskColorSettings
+                    )
+                    if (!isMaskSettingsUpdate) {
+                        throw IllegalStateException("Couldn't save mask for overlay.")
+                    }
 
-                //update the current overlay with new colors.
-                val overlayAbsPath = overLayMasks()
+                    //update the current overlay with new colors.
+                    val overlayAbsPath = overLayMasks()
 
-                if (overlayAbsPath.isNullOrEmpty()){
-                    throw IllegalStateException("Unable to change mask color.")
+                    if (overlayAbsPath.isNullOrEmpty()){
+                        throw IllegalStateException("Unable to change mask color.")
+                    }
+
+                    val overlayBitmap = repositoryFile.loadImageFromStorage(
+                        overlayAbsPath
+                    )
+                    if (overlayBitmap==null) {
+
+                        TODO()
+                        //throw IllegalStateException("Failed to load overlay image from storage")
+                    }
+                    _processedImageLiveData.value = overlayBitmap
+
+                    lastMaskColorSettings = LinkedHashMap(UserSettings.maskColorSettings)
                 }
-
-                val overlayBitmap = repositoryFile.loadImageFromStorage(
-                    overlayAbsPath
-                )
-                if (overlayBitmap==null) {
-                    throw IllegalStateException("Failed to load overlay image from storage")
-                }
-                _processedImageLiveData.value = overlayBitmap
-
                 _processingState.value = ProcessingState.CompletedProgress(
                     "Mask color updated!"
                 )
+
             } catch (e: Exception) {
                 Log.i(TAG, "fetchSettings: $e")
 
@@ -799,10 +776,7 @@ class DashViewModel(
     }*/
 
 }
-data class ImageData(
-    val imageBitmap: Bitmap,
-    val fileName: String?
-)
+
 enum class CameraState { START, STOP }
 
 class DashViewModelFactory(
