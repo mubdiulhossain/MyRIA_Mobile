@@ -10,8 +10,11 @@
     <string name="optic_disc">Optic Disc</string>
     <string name="lesion">Lesion</string>
     <string name="process_image">Process Image</string>
+    <string name="analyze">Analyze</string>
     <string name="press_choose_button_to_select_image">Load fundus image</string>
     <string name="camera">Capture fundus image with handheld fundus lens.</string>
+    <string name="camera_text">Camera</string>
+    <string name="load_image">Load</string>
     <string name="or">or</string>
     <string name="choose_image">Choose Image</string>
     <string name="de_select_all">De-select All</string>

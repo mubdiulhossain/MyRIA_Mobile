@@ -1,23 +1,21 @@
 package com.mubdiul.myriamobile;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
 import android.view.View;
-import android.view.animation.Animation;
-import android.view.animation.AnimationUtils;
+import android.widget.PopupMenu;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.view.menu.MenuBuilder;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
@@ -30,13 +28,15 @@ import com.mubdiul.myriamobile.models.UserSettings;
 import com.mubdiul.myriamobile.repository.FileHandlingRepository;
 import com.mubdiul.myriamobile.repository.PythonRepository;
 import com.mubdiul.myriamobile.repository.Res50UNetRepository;
-import com.mubdiul.myriamobile.utility.AnimationHelpers;
 import com.mubdiul.myriamobile.utility.ErrorListDialog;
 import com.mubdiul.myriamobile.utility.ProcessingState;
 import com.mubdiul.myriamobile.view_models.CameraState;
+import com.mubdiul.myriamobile.view_models.CameraViewModel;
 import com.mubdiul.myriamobile.view_models.DashViewModelStateFactory;
 import com.mubdiul.myriamobile.view_models.DashViewModelV2;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.List;
 
@@ -49,13 +49,10 @@ public class DashActivity extends AppCompatActivity {
     private ActivityDashBinding activityDashBinding;
     private ActivityResultLauncher<Intent> filePickerLauncher;
     private DashViewModelV2 dashViewModel;
+    private CameraViewModel cameraViewModel;
     private final FragmentManager fragmentManager
             = getSupportFragmentManager();
     //to prevent user from interacting while app doing some heavy work in background
-
-    //for progress status rest
-    private final Handler resetHandler = new Handler(Looper.getMainLooper());
-    private final Runnable resetRunnable = this::resetProgressStatusFadeOut;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,15 +66,17 @@ public class DashActivity extends AppCompatActivity {
 
         DashViewModelStateFactory dashViewModelFactory =
                 new DashViewModelStateFactory(
-                        fileHandlingRepository,
-                        PythonRepository.INSTANCE,
-                        Res50UNetRepository.INSTANCE
+                    fileHandlingRepository,
+                    PythonRepository.INSTANCE,
+                    Res50UNetRepository.INSTANCE
                 );
 
         dashViewModel = new ViewModelProvider(
                 this,
                 dashViewModelFactory
         ).get(DashViewModelV2.class);
+
+        cameraViewModel = new ViewModelProvider(this).get(CameraViewModel.class);
 
 
         if (savedInstanceState == null) {
@@ -92,49 +91,90 @@ public class DashActivity extends AppCompatActivity {
             fragmentManager.beginTransaction()
                     .add(R.id.fragmentContainer, processingFragment, UserSettings.IMAGE_PROCESSING)
                     .commitNow();
+            activityDashBinding.bottomNavigation.getMenu().findItem(R.id.nav_gallery).setChecked(true);
 
         }
 
-        buttonListeners();
-        //viewmodel and image loading (android) result observers
-        observers();
+        setupViewListeners();
+        observers(); //viewmodel and image loading (android) result observers
     }
 
-    private void buttonListeners() {
-        activityDashBinding.settingButton.setOnClickListener(view -> {
-            Intent intent = new Intent(DashActivity.this, SettingsActivity.class);
-            startActivity(intent);
+    private void setupViewListeners() {
+
+        activityDashBinding.progressStatusView.setOnHiddenChangedListener(isProgressHidden -> {
+            Log.i(TAG, "setupViewListeners: "+isProgressHidden);
+            if (isProgressHidden) {
+                activityDashBinding.toolbarTitle.setVisibility(View.VISIBLE);
+            }
+            else {
+                activityDashBinding.toolbarTitle.setVisibility(View.GONE);
+            }
         });
-        //will launch default camera when camera image button pressed
-        //this will get an URI (will be stored inside App's data storage /MyRIACaptured)
-        //once camera button is pressed
-        activityDashBinding.cameraButton.setOnClickListener(view -> {
-            toggleCameraFragment();
-            //dashViewModel.getCameraUri();
-        });  // then we will observe
 
-        //will launch file opener when choose image button pressed
-        //we don't need to generate an URI since the picked stored image already have one.
-        activityDashBinding.chooseImageButton.setOnClickListener(v -> {
+        PopupMenu popup = new PopupMenu(DashActivity.this, findViewById(R.id.nav_load));
+        popup.getMenuInflater().inflate(R.menu.menu_import_options, popup.getMenu());
+        // Force icons to show
+        try {
+            @SuppressLint("DiscouragedPrivateApi") Field mPopupField = PopupMenu.class.getDeclaredField("mPopup");
+            mPopupField.setAccessible(true);
+            Object menuPopupHelper = mPopupField.get(popup);
+            if (menuPopupHelper != null) {
 
-            switchToImageProcessingFragment();
+                Class<?> classPopupHelper = Class.forName(menuPopupHelper.getClass().getName());
+                Method setForceIcons = classPopupHelper.getMethod("setForceShowIcon", boolean.class);
+                setForceIcons.invoke(menuPopupHelper, true);
+            }
 
-            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-            intent.setType("image/*");
-            filePickerLauncher.launch(intent); // so we just pass the intent which contains the URI
+        }
+        catch (Exception e) {
+            Log.e(TAG, "setupBottomNav: ", e);
+        }
+
+        popup.setOnMenuItemClickListener(subItem -> {
+            if (subItem.getItemId() == R.id.action_camera) {
+                toggleCameraFragment();
+                return true;
+            }
+            else if (subItem.getItemId() == R.id.action_gallery) {
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.setType("image/*");
+                filePickerLauncher.launch(intent);
+                return true;
+            }
+            return false;
+        });
+
+        activityDashBinding.bottomNavigation.setOnItemSelectedListener(item -> {
+
+            int id = item.getItemId();
+            //toggleCameraFragment();
+
+            if (id == R.id.nav_load) {
+                popup.show();
+                return true;
+
+            } else if (id == R.id.nav_gallery) {
+                switchToImageProcessingFragment();
+                return true;
+
+            } else if (id == R.id.nav_settings) {
+                startActivity(new Intent(DashActivity.this, SettingsActivity.class));
+                return true;
+            }
+            return false;
         });
     }
-
 
     private void toggleCameraFragment() {
 
+        //TODO() optimization may be possible by refactoring the bellow inits
         Fragment cameraFragment = fragmentManager.findFragmentByTag(UserSettings.CAMERA_FRAGMENT);
         Fragment processingFragment = fragmentManager.findFragmentByTag(UserSettings.IMAGE_PROCESSING);
 
         FragmentTransaction transaction = fragmentManager.beginTransaction();
 
         if (cameraFragment == null) {
-            Log.i(TAG, "toggleCameraFragment: "+cameraFragment);
+
             cameraFragment = new CameraFragment();
             transaction.add(R.id.fragmentContainer, cameraFragment, UserSettings.CAMERA_FRAGMENT)
                     .show(cameraFragment);
@@ -152,10 +192,10 @@ public class DashActivity extends AppCompatActivity {
         // Toggle logic
         if (cameraFragment.isHidden()) {
             transaction.hide(processingFragment).show(cameraFragment);
-            dashViewModel.getCameraState().setValue(CameraState.START); // Start camera
+            cameraViewModel.getCameraState().setValue(CameraState.START); // Start camera
         } else {
             transaction.hide(cameraFragment).show(processingFragment);
-            dashViewModel.getCameraState().setValue(CameraState.STOP); // Start camera
+            cameraViewModel.getCameraState().setValue(CameraState.STOP); // Start camera
         }
         transaction.commit();
     }
@@ -175,49 +215,45 @@ public class DashActivity extends AppCompatActivity {
 
             processingFragment = new ImageProcessingFragment();
             transaction.add(
-                    R.id.fragmentContainer,
-                    processingFragment,
-                    UserSettings.IMAGE_PROCESSING
+                R.id.fragmentContainer,
+                processingFragment,
+                UserSettings.IMAGE_PROCESSING
             );
         }
 
         if (cameraFragment != null) {
             transaction.hide(cameraFragment);
-            dashViewModel.getCameraState().setValue(CameraState.STOP); // Start camera
+            cameraViewModel.getCameraState().setValue(CameraState.STOP); // Start camera
         }
 
         transaction.show(processingFragment);
         transaction.commit();
+
     }
 
     private void observers(){
-
-        dashViewModel.getSwitchToImageProcessingFragment().observe(this, isImageProcessing -> {
-            if (isImageProcessing) {
-                switchToImageProcessingFragment();
-                dashViewModel.resetSwitchFlag(); // prevent repeated switching
-            }
-            // don't really need to toggle to camera from here. but possible if needed
-        });
-
         //File Picker
         filePickerLauncher = registerForActivityResult(
-                new ActivityResultContracts.StartActivityForResult(),
-                result -> {
-                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
-                        onResultFound(result.getData().getData()); // same as camera
-                    }
-                });
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                    onResultFound(result.getData().getData()); // same as camera
+                }
+            });
+
+        cameraViewModel.getLoadRequestFromCameraFragment().observe(this, this::onResultFound);
 
         dashViewModel.getProcessingState().observe(this, state-> {
-
             switch (state) {
-                case ProcessingState.CurrentProgress currentProgress -> progressStatusUpdateText(
-                        currentProgress.getTitle(),
-                        currentProgress.getMessage(),
-                        currentProgress.getPercentage(),
-                        currentProgress.getHideEnabled()
-                );
+                case ProcessingState.CurrentProgress currentProgress ->{
+
+                        activityDashBinding.progressStatusView.progressStatusUpdateText(
+                            currentProgress.getTitle(),
+                            currentProgress.getMessage(),
+                            currentProgress.getPercentage()
+                        );
+                    currentProgress.getHideEnabled();
+                }
                 case ProcessingState.Issues issues -> {
                     boolean issueHideEnabled =
                             UserSettings.INSTANCE.getUiSettings().getAutoHideCompleteStatus();
@@ -226,48 +262,52 @@ public class DashActivity extends AppCompatActivity {
 
                     if (issueList.size() > 1) {
 
-                        activityDashBinding.processStatusLinearLayout.requestFocus();
+                        activityDashBinding.progressStatusView.requestFocus();
 
                         ErrorListDialog errorListDialog = new ErrorListDialog(
                                 this, issueList
                         );
 
-                        activityDashBinding.processStatusLinearLayout.setOnClickListener(
+                        activityDashBinding.progressStatusView.setOnClickListener(
                                 v -> errorListDialog.show()
                         );
 
-
-                        progressStatusUpdateText(
+                        activityDashBinding.progressStatusView.progressStatusUpdateText(
                                 "Multiple errors occurred!",
                                 "Click to see details.",
-                                -1,
-                                issueHideEnabled
+                                -1
                         );
 
                     } else if (issueList.size() == 1) {
-                        activityDashBinding.processStatusLinearLayout.requestFocus();
-
-                        progressStatusUpdateText(
+                        activityDashBinding.progressStatusView.requestFocus();
+                        activityDashBinding.progressStatusView.progressStatusUpdateText(
                                 "An error occurred!",
                                 issueList.get(0),
-                                -1,
-                                issueHideEnabled
+                                -1
                         );
                     }
+
+                    activityDashBinding.progressStatusView.hideProgressStatus(issueHideEnabled);
+
                 }
-                case ProcessingState.CompletedProgress completedProgress ->
-                        progressStatusUpdateText(
+                case ProcessingState.CompletedProgress completedProgress ->{
+                        activityDashBinding.progressStatusView.progressStatusUpdateText(
                                 completedProgress.getTitle(),
                                 null,
-                                100,
+                                100
+                        );
+                        activityDashBinding.progressStatusView.hideProgressStatus(
                                 UserSettings.INSTANCE.getUiSettings().getAutoHideCompleteStatus()
                         );
+                }
                 default -> {
                 }
             }
         });
         dashViewModel.getShowProgressEvent().observe(this, runnable -> {
-            resetProgressStatusView();
+            // this is where process button is run
+            activityDashBinding.toolbarTitle.setVisibility(View.GONE);
+            activityDashBinding.progressStatusView.activateProgressStatus();
             runnable.run();
         });
     }
@@ -275,20 +315,26 @@ public class DashActivity extends AppCompatActivity {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        //TODO() May need to close threads
     }
     @Override
-    public void onResume()
-    {
+    public void onResume() {
         super.onResume();
         //dashViewModel.fetchSettings(); //TODO() verify works
     }
-
     private void onResultFound(Uri uri) {
-        showProgressStatusView(() -> {
-            Log.i(TAG, "Fade-in finished, now starting next operation...");
+        Log.i(TAG, "onResultFound: ran");
+        //switchToImageProcessingFragment();
+
+        activityDashBinding.bottomNavigation.setSelectedItemId(R.id.nav_gallery);
+        activityDashBinding.bottomNavigation.getMenu().findItem(R.id.nav_gallery).setChecked(true);
+
+        activityDashBinding.progressStatusView.showProgressStatusView(() -> {
+            Log.i(TAG, "onResultFound: Fade-in finished, now starting next operation...");
             dashViewModel.loadPreprocessOriginal(uri);
         });
     }
+
 
     private void viewFullScreenImage (LinkedHashMap<String, String> processedOutputs) {
 
@@ -301,114 +347,6 @@ public class DashActivity extends AppCompatActivity {
         intent.putExtras(bundle);
 
         startActivity(intent);
-    }
-    private void progressStatusUpdateText(
-            String mainProcessText,
-            @Nullable String subProcessText,
-            float percentage,
-            boolean enableHide
-    ) {
-        resetHandler.removeCallbacks(resetRunnable);
-
-        if (percentage <= 0f) {
-            activityDashBinding.progressPercentage.setText(null);
-            activityDashBinding.linearProgressStatus.setProgress(0);
-
-            activityDashBinding.progressPercentage.setVisibility(View.INVISIBLE);
-            activityDashBinding.linearProgressStatus.setVisibility(View.INVISIBLE);
-        }
-        else {
-            activityDashBinding.progressPercentage.setText(
-                    getResources().getString(
-                            R.string.progress_percentage,
-                            percentage
-                    ));
-
-            activityDashBinding.linearProgressStatus.setProgress((int) percentage);
-        }
-        if (!mainProcessText.isBlank()) {
-            AnimationHelpers.INSTANCE.animateTextRoll(
-                    activityDashBinding.processStatus,
-                    mainProcessText,
-                    20
-            );
-        }
-
-        if (subProcessText == null) {
-            activityDashBinding.processProgressStatus.setVisibility(View.INVISIBLE);
-        }
-        else if (!subProcessText.isBlank()) {
-            activityDashBinding.processProgressStatus.setVisibility(View.VISIBLE);
-            AnimationHelpers.INSTANCE.animateTextRoll(
-                    activityDashBinding.processProgressStatus,
-                    subProcessText,
-                    50
-            );
-        }
-        if (enableHide) {
-            resetHandler.postDelayed(resetRunnable, 6000);
-        } else {
-            resetHandler.removeCallbacks(resetRunnable);
-        }
-    }
-    private void resetProgressStatusView(){
-
-        activityDashBinding.processStatusLinearLayout.clearFocus();
-        activityDashBinding.processStatusLinearLayout.setOnClickListener(null);
-
-        activityDashBinding.processStatus.setText(null);
-        activityDashBinding.processStatus.setVisibility(View.VISIBLE);
-
-        activityDashBinding.processProgressStatus.setText(null);
-        activityDashBinding.processProgressStatus.setVisibility(View.VISIBLE);
-
-        activityDashBinding.linearProgressStatus.setProgress(0);
-        activityDashBinding.linearProgressStatus.setVisibility(View.VISIBLE);
-
-        activityDashBinding.progressPercentage.setText(null);
-        activityDashBinding.progressPercentage.setVisibility(View.VISIBLE);
-
-    }
-
-
-    //ANIMATION
-
-    private void resetProgressStatusFadeOut() {
-
-        Animation fadeOut = AnimationUtils.loadAnimation(
-                activityDashBinding.linearProgressStatus.getContext(), R.anim.fade_out);
-
-        activityDashBinding.linearProgressStatus.startAnimation(fadeOut);
-
-        fadeOut.setAnimationListener(new Animation.AnimationListener() {
-
-            @Override public void onAnimationStart(Animation animation) { }
-            @Override public void onAnimationRepeat(Animation animation) { }
-
-            @Override public void onAnimationEnd(Animation animation) {
-                resetProgressStatusView();
-            }
-        });
-    }
-    private void showProgressStatusView(Runnable onFadeInComplete) {
-
-        resetProgressStatusView();
-
-        activityDashBinding.processStatusLinearLayout.setVisibility(View.VISIBLE);
-
-        Animation fadeIn = AnimationUtils.loadAnimation(this, R.anim.fade_in);
-        activityDashBinding.processStatusLinearLayout.startAnimation(fadeIn);
-
-        fadeIn.setAnimationListener(new Animation.AnimationListener() {
-            @Override public void onAnimationStart(Animation animation) { }
-            @Override public void onAnimationRepeat(Animation animation) { }
-
-            @Override public void onAnimationEnd(Animation animation) {
-                if (onFadeInComplete != null) {
-                    onFadeInComplete.run();
-                }
-            }
-        });
     }
 
     private void statsAndVibrateDevice(Boolean vibrationEnabled) {

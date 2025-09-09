@@ -24,13 +24,14 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import com.mubdiul.myriamobile.databinding.FragmentCameraBinding
 import com.mubdiul.myriamobile.models.UserSettings
 import com.mubdiul.myriamobile.utility.ClassificationState
 import com.mubdiul.myriamobile.utility.YuvToRgbConverter
 import com.mubdiul.myriamobile.view_models.CameraState
-import com.mubdiul.myriamobile.view_models.DashViewModelV2
+import com.mubdiul.myriamobile.view_models.CameraViewModel
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -41,7 +42,7 @@ class CameraFragment : Fragment() {
     // View Binding for safe view access
     private var _binding: FragmentCameraBinding? = null
     private val binding get() = _binding!!
-    private val viewModel: DashViewModelV2 by activityViewModels()
+    private val viewModel: CameraViewModel by activityViewModels()
     private lateinit var preview: Preview
     private lateinit var imageAnalysis: ImageAnalysis
 
@@ -188,9 +189,7 @@ class CameraFragment : Fragment() {
                     if (uri!=null) {
                         //val uri = Uri.fromFile(file)
                         Log.i(TAG, "High-res photo saved to: $uri")
-
-                        viewModel.loadPreprocessOriginal(uri) // pass the URI for later use
-                        viewModel.requestImageProcessingSwitch()
+                        viewModel.requestCameraFromUri(uri) // pass the URI for later use
                     }
                     else{
                         //TODO() show error

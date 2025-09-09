@@ -44,7 +44,6 @@ class DashViewModelV2(
 
     private val TAG = "DashViewModel"
 
-    // ------------------- UI Flows -------------------
     private val _originalImageLiveData = MutableLiveData<ImageData?>()
     val originalImageLiveData: LiveData<ImageData?> get() = _originalImageLiveData
 
@@ -53,9 +52,6 @@ class DashViewModelV2(
 
     private val _processingState = MutableLiveData<ProcessingState>()
     val processingState: LiveData<ProcessingState> get() = _processingState
-
-    private val _classificationState = MutableStateFlow<ClassificationState>(ClassificationState.NotDetected)
-    val classificationState = _classificationState.asStateFlow()
 
     private val _showProgressEvent = Channel<Runnable>(Channel.BUFFERED)
     val showProgressEvent: LiveData<Runnable> = _showProgressEvent.receiveAsFlow().asLiveData()
@@ -80,26 +76,8 @@ class DashViewModelV2(
     private var currentImageSettings = UserSettings.imageSettings.copy()
     private var uiSettings = UserSettings.uiSettings.copy()
 
-    // ------------------- Camera Fragment -------------------
-    val cameraState = MutableLiveData<CameraState>()
-    val switchToImageProcessingFragment = MutableLiveData(false)
-
-    //Fundus Classification
-    private var frameCount = 0
-    private val framesToSkip = 20
-
     // UI State handles
 
-    fun requestImageProcessingSwitch() {
-        switchToImageProcessingFragment.value = true
-    }
-
-    fun resetSwitchFlag() {
-        switchToImageProcessingFragment.value = false
-    }
-
-
-    // ------------------- Load & preprocess -------------------
     fun loadPreprocessOriginal(uri: Uri) {
         imageLoadJob = viewModelScope.launch {
             heavyTaskMutex.withLock {
@@ -130,10 +108,11 @@ class DashViewModelV2(
         this.isDRChecked = isChecked
 
     }
+    // ------------------- State-driven update -------------------
     fun runProcess() {
         imageProcessingJob = viewModelScope.launch {
             heavyTaskMutex.withLock {
-
+                Log.i(TAG, "runProcess: heavyTaskMutex test")
                 try {
                     // TODO(Handle the below throw edge case)
                     val state = currentState ?: throw IllegalStateException("No Images were loaded.")
@@ -185,7 +164,6 @@ class DashViewModelV2(
         }
     }
 
-    // ------------------- State-driven update -------------------
     fun resetProgressAndStartTask(task: Runnable) {
         viewModelScope.launch {
             _showProgressEvent.send(task)
@@ -197,9 +175,9 @@ class DashViewModelV2(
     ) = withContext(Dispatchers.Default){
         val issues = mutableListOf<String>()
         try {
-            val previousState = currentState ?: throw IllegalStateException("No Images were loaded.")
+            val previousState = currentState ?:
+                throw IllegalStateException("No Images were loaded.")
             var updatingState = newState
-
 
             Log.i(TAG, "updateState: previousState $previousState")
             Log.i(TAG, "updateState: newState $newState")
@@ -207,11 +185,13 @@ class DashViewModelV2(
 
             var hasImageLoadedOrChanged = false
 
-            // ------------------- Load Image-level changes -------------------
-            if (forceFullPipeline || canonicalImage == null ||
-                previousState.regionOfInterest != updatingState.regionOfInterest ||
-                previousState.imageResizeState != updatingState.imageResizeState) {
+            val willLoadImage = willLoadImage(forceFullPipeline, previousState, updatingState)
+            val totalProcesses = updatingState.calculateTotalSteps(willLoadImage)
 
+            // ------------------- Load Image-level changes -------------------
+            var stepProcess = 0
+            if (willLoadImage) {
+                stepProcess++
                 updateProgressStatus(
                     "Loading image...",
                     "Reading file",
@@ -238,8 +218,9 @@ class DashViewModelV2(
                 // to save memory
                 canonicalImage = CanonicalImage(canonicalMat, fileName)
 
+                stepProcess++
                 updateProgressStatus(
-                    "Loading image...",
+                    "",
                     "Reading done",
                     stepProcess,
                     totalProcesses
@@ -249,9 +230,9 @@ class DashViewModelV2(
             var isFundus = false
 
             if (previousState.fundusClassification != updatingState.fundusClassification) {
-
+                stepProcess++
                 updateProgressStatus(
-                    "Loading image...",
+                    "",
                     "Trying to detect if image fundus",
                     stepProcess,
                     totalProcesses
@@ -276,8 +257,9 @@ class DashViewModelV2(
                     }
                     isFundus = false
                 }
+                stepProcess++
                 updateProgressStatus(
-                    "Loading image...",
+                    "",
                     "Image is " + if (isFundus) "Fundus" else "not a Fundus",
                     stepProcess,
                     totalProcesses
@@ -287,8 +269,9 @@ class DashViewModelV2(
             if  (updatingState.regionOfInterest.selected && isFundus &&
                 (updatingState.regionOfInterest.settingsVersion
                 != previousState.regionOfInterest.settingsVersion))  {
+                stepProcess++
                 updateProgressStatus(
-                    "Loading image...",
+                    "",
                     "Fundus image detected, extracting retinal area",
                     stepProcess,
                     totalProcesses
@@ -296,11 +279,13 @@ class DashViewModelV2(
 
                 canonicalImage?.identifyAndCropROI(
                     0.5 // default version was 1.0, androidPythonHandler v is 0.5
-
                 ) ?: throw IllegalStateException("Failed to crop roi. Image not loaded.")
+
                 hasImageLoadedOrChanged = true
+
+                stepProcess++
                 updateProgressStatus(
-                    "Loading image...",
+                    ".",
                     "Done ROI extraction.",
                     stepProcess,
                     totalProcesses
@@ -310,8 +295,10 @@ class DashViewModelV2(
             if  (updatingState.imageResizeState.selected &&
                 updatingState.imageResizeState.settingsVersion
                 != previousState.imageResizeState.settingsVersion) {
+
+                stepProcess++
                 updateProgressStatus(
-                    "Loading image...",
+                    "",
                     "Resizing",
                     stepProcess,
                     totalProcesses
@@ -322,8 +309,10 @@ class DashViewModelV2(
                 ) ?: throw IllegalStateException("Failed to resize. Image not loaded.")
 
                 hasImageLoadedOrChanged = true
+
+                stepProcess++
                 updateProgressStatus(
-                    "Loading image...",
+                    "",
                     "Resized",
                     stepProcess,
                     totalProcesses
@@ -332,8 +321,9 @@ class DashViewModelV2(
 
             if (forceFullPipeline || hasImageLoadedOrChanged) { //cache original processed
 
+                stepProcess++
                 updateProgressStatus(
-                    "Loading image...",
+                    "",
                     "Caching",
                     stepProcess,
                     totalProcesses
@@ -365,8 +355,10 @@ class DashViewModelV2(
                         canonicalImageCurrent.fileName
                     )
                 )
+
+                stepProcess++
                 updateProgressStatus(
-                    "Loading image...",
+                    "",
                     "Cached",
                     stepProcess,
                     totalProcesses
@@ -381,11 +373,10 @@ class DashViewModelV2(
                 (updatingState.retinalBloodVessel.settingsVersion
                 != previousState.retinalBloodVessel.settingsVersion)) {
 
-
                 val result = updatingState.allProcessedMaskPaths[rbvKey]?.let { processedPath->
                    null to processedPath
                 } ?: run {
-                    rbvSegmentation(1,1)
+                    rbvSegmentation(stepProcess,totalProcesses)
                 }
 
                 result.first?.let { error->
@@ -395,6 +386,7 @@ class DashViewModelV2(
                     newOverlayPaths[rbvKey] = path
                 }
 
+                stepProcess += updatingState.uiStatesCountsDefaults.retinalBloodVessel
             }
             else {
                 newOverlayPaths.remove(rbvKey)
@@ -419,7 +411,7 @@ class DashViewModelV2(
                 }
                 else {
 
-                    val result = odLocalization(1, 1)
+                    val result = odLocalization(stepProcess, totalProcesses)
 
                     result.first?.let { error->
                         issues.add(error)
@@ -428,6 +420,8 @@ class DashViewModelV2(
                         newOverlayPaths.putAll(path)
                     }
                 }
+
+                stepProcess += updatingState.uiStatesCountsDefaults.opticDisc
             }
             else {
                 odKeys.forEach { key ->
@@ -452,7 +446,7 @@ class DashViewModelV2(
                     }
                 }
                 else {
-                    val result = lesionDetection(1,1)
+                    val result = lesionDetection(stepProcess,totalProcesses)
 
                     result.first?.let { error->
                         issues.add(error)
@@ -461,9 +455,10 @@ class DashViewModelV2(
                         newOverlayPaths.putAll(path)
                     }
                 }
+
+                stepProcess += updatingState.uiStatesCountsDefaults.diabeticRetinopathy
             }
             else {
-
                 lesionKeys.forEach { key ->
                     newOverlayPaths.remove(key)
                 }
@@ -476,22 +471,18 @@ class DashViewModelV2(
                     currentOverlayableMaskPaths = newOverlayPaths
                 )
             )
-
-            Log.i(TAG, "updatingState: ${updatingState.overLayState.currentOverlayableMaskPaths}")
-            Log.i(TAG, "previousState: ${previousState.overLayState.currentOverlayableMaskPaths}")
-
+            Log.i(TAG, "updateState: totalProcesses: $totalProcesses")
             if (
-                updatingState.overLayState.currentOverlayableMaskPaths.isNotEmpty() && (
-                        previousState.overLayState.currentOverlayableMaskPaths !=
-                                updatingState.overLayState.currentOverlayableMaskPaths ||
-                                previousState.overLayState.maskColorVersion !=
-                                updatingState.overLayState.maskColorVersion
-                        )
-                ) {
-
+                //updatingState.overLayState.currentOverlayableMaskPaths.isNotEmpty() &&
+                (previousState.overLayState.currentOverlayableMaskPaths !=
+                        updatingState.overLayState.currentOverlayableMaskPaths ||
+                        previousState.overLayState.maskColorVersion !=
+                        updatingState.overLayState.maskColorVersion
+                        )) {
+                stepProcess++
                 updateProgressStatus(
-                    "Overlaying features",
-                    "",
+                    "Overlaying features...",
+                    "Generating",
                     stepProcess,
                     totalProcesses
                 )
@@ -500,9 +491,9 @@ class DashViewModelV2(
                     updatingState.overLayState.currentOverlayableMaskPaths
                 )
                 overlayPath?.let {
-
+                    stepProcess++
                     updateProgressStatus(
-                        "Overlaying features",
+                        "Overlaying features...",
                         "",
                         stepProcess,
                         totalProcesses
@@ -513,34 +504,45 @@ class DashViewModelV2(
                     overlayBitmap?.let { bitmap ->
                         withContext(Dispatchers.Main) {
                             _processedImageLiveData.value = bitmap
-                            updateProgressStatus(
-                                "Process completed.",
-                                "",
-                                stepProcess,
-                                totalProcesses
-                            )
                         }
                     } ?: run{
+                        issues.add("Couldn't generate a mask.")
                         Log.i(TAG, "updateState: overlayBitmap not found")
                     }
                 }
             }
 
-
-            /*if (
-                updatingState.retinalBloodVessel.wasProcessedForThisImage ||
-                updatingState.opticDisc.wasProcessedForThisImage ||
-                updatingState.diabeticRetinopathy.wasProcessedForThisImage
-                ) {
-                // Overlay again if any module ran
-                //allProcessedMaskPathsSoFar.putAll(currentProcessedMaskPaths)
-
-            }*/
+            if (issues.isEmpty()) {
+                withContext(Dispatchers.Main) {
+                    _processingState.value = ProcessingState.CompletedProgress(
+                        "Task Completed!"
+                    )
+                }
+            }
+            else {
+                withContext(Dispatchers.Main) {
+                    _processingState.value = ProcessingState.Issues(issues)
+                }
+            }
             currentState = updatingState
         }
         catch (e: Exception){
             Log.e(TAG, "updateState: ", e)
+            issues.add(e.message ?: "Unknown Error")
+            withContext(Dispatchers.Main) {
+                _processingState.value = ProcessingState.Issues(issues)
+            }
         }
+    }
+
+    private fun willLoadImage(
+        forceFullPipeline : Boolean,
+        previousState: ImageProcessingState,
+        updatingState: ImageProcessingState
+    ) : Boolean {
+        return forceFullPipeline || canonicalImage == null ||
+                previousState.regionOfInterest != updatingState.regionOfInterest ||
+                previousState.imageResizeState != updatingState.imageResizeState
     }
 
     // ------------------- Build fresh state -------------------
@@ -564,9 +566,11 @@ class DashViewModelV2(
     }
 
     // ------------------- Module implementations -------------------
-    private suspend fun rbvSegmentation(stepProcess: Int, totalProcesses: Int): Pair <String?, String?> {
+    private suspend fun rbvSegmentation(stepProcessMain: Int, totalProcesses: Int): Pair <String?, String?> {
         return try {
-            stepProcess+++ //TODO()
+            var stepProcess = stepProcessMain
+
+            stepProcess++
             updateProgressStatus(
                 "Extracting Retinal Blood Vessels...",
                 "",
@@ -580,14 +584,14 @@ class DashViewModelV2(
             val rbvAbsPath = repositoryPython.applyRBV(
                 rbvFolder
             ) ?: throw IllegalStateException("RBV failed to generate")
-            stepProcess+++
+
+            stepProcess++
             updateProgressStatus(
                 "Extracting Retinal Blood Vessels...",
                 "",
                 stepProcess,
                 totalProcesses
             )
-
             //currentProcessedMaskPaths["bloodVesselMask"] = rbvAbsPath
             null to rbvAbsPath
         } catch (e: Exception) {
@@ -596,12 +600,12 @@ class DashViewModelV2(
     }
 
     private suspend fun odLocalization(
-        stepProcess: Int,
+        stepProcessMain: Int,
         totalProcesses: Int
     ): Pair<String?, LinkedHashMap <String, String>?> {
         return try {
-
-            stepProcess+++ //TODO()
+            var stepProcess = stepProcessMain
+            stepProcess++
                     updateProgressStatus(
                         "Extracting Optic Disc Circle and Center...",
                         "",
@@ -617,7 +621,7 @@ class DashViewModelV2(
             ) ?: throw IllegalStateException("OD failed")
 
             //currentProcessedMaskPaths.putAll(odAbsPaths)
-            stepProcess+++ //TODO()
+            stepProcess++
                     updateProgressStatus(
                         "Extracting Optic Disc Circle and Center...",
                         "",
@@ -632,11 +636,12 @@ class DashViewModelV2(
     }
 
     private suspend fun lesionDetection(
-        helloWorld: Int,
+        stepProcessMain: Int,
         totalProcesses: Int
     ): Pair <String?, LinkedHashMap<String, String>?> {
         return try {
-
+            var stepProcess = stepProcessMain
+            stepProcess++
             updateProgressStatus(
                 "Extracting Diabetic Retinopathy Lesions...",
                 "Pre-processing",
@@ -646,7 +651,7 @@ class DashViewModelV2(
 
             val preprocessedInput = repositoryPython.preProcessForPrediction()
                 ?: throw IllegalStateException("Lesion preprocessing failed")
-
+            stepProcess++
             updateProgressStatus(
                 "Extracting Diabetic Retinopathy Lesions...",
                 "Model running",
@@ -660,7 +665,7 @@ class DashViewModelV2(
             val lesionSavedPaths = repositoryPython.postProcessPrediction(
                 output, UserSettings.imageDirs!!.lesionMaskFolderPath
             ) ?: throw IllegalStateException("Lesion save failed")
-
+            stepProcess++
             updateProgressStatus(
                 "Extracting Diabetic Retinopathy Lesions...",
                 "Completed",
@@ -691,59 +696,12 @@ class DashViewModelV2(
         }
     }
 
-    // ------------------- Classification -------------------
-    fun resetFrameCounter() {
-        frameCount = 0
-    }
-    suspend fun classifySingleFundusImage(path: String): ClassificationState
-    = withContext(FundusClassificationRepository.fundusClassificationExecutorDispatcher) {
-        try {
-            val loadedMat = Imgcodecs.imread(path)
-            if (loadedMat.empty()) throw IllegalStateException("OpenCV failed to load image")
-            val rgbMat = Mat()
-            Imgproc.cvtColor(loadedMat, rgbMat, Imgproc.COLOR_BGR2RGB)
-            val resizedMat = Mat()
-            Imgproc.resize(rgbMat, resizedMat, Size(256.0, 256.0))
-            val pixelBytes = ByteArray(resizedMat.total().toInt() * resizedMat.elemSize().toInt())
-            resizedMat.get(0, 0, pixelBytes)
-            val inputBuffer = ByteBuffer.allocateDirect(pixelBytes.size)
-            inputBuffer.put(pixelBytes)
-            inputBuffer.rewind()
-            val classificationResult = FundusClassificationRepository.getFundusClassPrediction(inputBuffer)
-            loadedMat.release()
-            rgbMat.release()
-            resizedMat.release()
-            classificationResult
-        } catch (_: Exception) {
-            ClassificationState.NotDetected
-        }
-    }
-    fun classifyCameraFundusImage(
-        bitmap : Bitmap,
-    ) {
-        val imageSize = UserSettings.FUNDUS_CLASSIFIER_IMAGE_SIZE
-
-        viewModelScope.launch(FundusClassificationRepository.fundusClassificationExecutorDispatcher) {
-            if (frameCount++ % framesToSkip != 0) {
-                return@launch
-            }
-            val resized = bitmap.scale(imageSize, imageSize)
-            val tensorImage = TensorImage.fromBitmap(resized)
-            val inputBuffer = tensorImage.buffer
-
-            val classificationResult  = FundusClassificationRepository.getFundusClassPrediction(inputBuffer)
-            _classificationState.value = classificationResult
-            Log.i(TAG, "processCameraFrame: prediction = $classificationResult")
-            bitmap.recycle() // TODO() if image is fundus we may need this. idk
-        }
-    }
-
-    private fun updateProgressStatus(
+    private suspend fun updateProgressStatus(
         mainProcessText: String,
         subProcessText: String,
         currentProcess: Int,
         totalProcess: Int
-    ){
+    ) = withContext(Dispatchers.Main) {
         val percentage = (currentProcess.toFloat()/totalProcess)*100
 
         Log.i(TAG, "updateProgressStatus: $percentage, $currentProcess, $totalProcess")

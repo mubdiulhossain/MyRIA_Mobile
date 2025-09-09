@@ -7,7 +7,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:id="@+id/cameraPreviewViewCard"
-    android:layout_marginBottom="10dp"
+    android:layout_margin="5dp"
     android:clickable="false"
     android:focusable="false"
     app:cardElevation="10dp"
@@ -15,8 +15,7 @@
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:padding="10dp">
+        android:layout_height="match_parent">
 
         <androidx.camera.view.PreviewView
             android:id="@+id/cameraPreviewView"

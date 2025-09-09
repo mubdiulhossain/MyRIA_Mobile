@@ -37,9 +37,15 @@ android {
             //abiFilters "x86_64"
         }
         python {
-            //IMPORTANT: locate the buildPython location in your own system in order to run Python.
+            //IMPORTANT: buildPython location in order to run Python. python 3.8 is needed.
             //buildPython "C:/Users/Forge-15/AppData/Local/Programs/Python/Python38/python.exe"
-            buildPython "C:/Users/Forge-15/anaconda3/envs/mRIA/python.exe"
+
+            /**Windows: point to the python.exe where python is installed**
+            //buildPython "C:/Users/Forge-15/anaconda3/envs/mRIA/python.exe"
+
+            /**Linux: point to the python bin where python is installed**/
+            buildPython "/home/deadgranted/miniconda3/envs/mRIA/bin/python"
+
             //buildPython "C:/path/to/py.exe", "-3.8"
 
             pip {

@@ -3,4 +3,4 @@
     android:duration="600"
     android:fromAlpha="1.0"
     android:toAlpha="0.0"
-    android:fillAfter="true" />
+    android:fillAfter="false" />
