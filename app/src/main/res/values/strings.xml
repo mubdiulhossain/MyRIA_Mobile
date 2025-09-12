@@ -16,7 +16,7 @@
     <string name="camera_text">Camera</string>
     <string name="load_image">Load</string>
     <string name="or">or</string>
-    <string name="choose_image">Choose Image</string>
+    <string name="choose_image">Storage</string>
     <string name="de_select_all">De-select All</string>
     <string name="back">Go Back</string>
     <string name="mask_colors">Feature Colors</string>

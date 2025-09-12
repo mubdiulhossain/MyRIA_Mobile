@@ -12,7 +12,6 @@ import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.max
 
 /**
  * CanonicalImage
@@ -152,13 +151,12 @@ class CanonicalImage(
         val width = canonicalMat.width()
         val height = canonicalMat.height()
 
-        // Determine scaling factor to keep aspect ratio
-        val scale = resizeFactor * (maxSize.toDouble() / max(width, height))
+        //val scale = resizeFactor * (maxSize.toDouble() / max(width, height))
 
         // Only resize if scale < 1 (smaller than original)
-        if (scale < 1.0) {
-            val newWidth = (width * scale).toInt()
-            val newHeight = (height * scale).toInt()
+        if (resizeFactor < 1.0) {
+            val newWidth = (width * resizeFactor).toInt()
+            val newHeight = (height * resizeFactor).toInt()
 
             val resized = Mat()
             Imgproc.resize(

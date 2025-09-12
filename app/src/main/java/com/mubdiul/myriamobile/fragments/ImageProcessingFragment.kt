@@ -32,8 +32,9 @@ class ImageProcessingFragment : Fragment() {
     private val binding get() = _binding!!
     private val TAG = "ImageProcessingFragment"
     private val viewModel : DashViewModelV2 by activityViewModels()
+    private var isAnyTaskRunning: Boolean = false
+    private var isImageLoaded: Boolean = false
     private var viewImageLastClickTime = 0L
-    private val aProcessIsOnGoing = false
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
@@ -49,13 +50,13 @@ class ImageProcessingFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        updateIfImageLoaded(false)
+
         // You can now access all views safely using the 'binding' property
         // this button will start process the retinal image
         binding.processImageButton.setOnClickListener { v ->
             processButtonPressed()
-            Log.i(TAG, "onViewCreated: Works")
         }
-        //TODO() file permission if needed (though it was done in MainActivity
 
         buttonListeners()
         setupObservers()
@@ -68,19 +69,13 @@ class ImageProcessingFragment : Fragment() {
     }
     private fun buttonListeners() {
         binding.checkboxSeg.setOnCheckedChangeListener { _, isChecked ->
-            viewModel.updateRBVChecked(
-                isChecked
-                )
+            viewModel.updateRBVChecked(isChecked)
         }
         binding.checkboxOD.setOnCheckedChangeListener { _, isChecked ->
-            viewModel.updateODChecked(
-                isChecked
-            )
+            viewModel.updateODChecked(isChecked)
         }
         binding.checkboxLesion.setOnCheckedChangeListener { _, isChecked ->
-            viewModel.updateLesionChecked(
-                isChecked
-            )
+            viewModel.updateLesionChecked(isChecked)
         }
     }
     private fun setupObservers() {
@@ -94,13 +89,13 @@ class ImageProcessingFragment : Fragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
 
-            viewModel.originalImageLiveData.observe(
-                viewLifecycleOwner, Observer { imageData: ImageData? ->
+            viewModel.originalImageLiveData.observe(viewLifecycleOwner, Observer { imageData: ImageData? ->
 
                 AnimationHelpers.clearGlideImage(binding.imageViewOverlay)
-                if (imageData == null) { // status will be update from view model
+                if (imageData == null) { // status will be updated from view model
                     AnimationHelpers.clearGlideImage(binding.imageViewOriginal)
                     binding.imageViewOriginal.setOnClickListener(null)
+                    updateIfImageLoaded(false)
                     return@Observer
                 }
                 loadImage(
@@ -123,7 +118,12 @@ class ImageProcessingFragment : Fragment() {
                     true,
                     null
                 )
-
+            })
+            viewModel.isLoadRunning.observe(viewLifecycleOwner, Observer { isRunning->
+                binding.processImageButton.isEnabled = isImageLoaded && !isRunning
+            })
+            viewModel.isProcessRunning.observe(viewLifecycleOwner, Observer { isRunning->
+                binding.processImageButton.isEnabled = isImageLoaded && !isRunning
             })
         }
     }
@@ -160,7 +160,7 @@ class ImageProcessingFragment : Fragment() {
                             false
                         )*/
                         AnimationHelpers.clearGlideImage(imageView)
-
+                        updateIfImageLoaded(false)
                         return true // let Glide handle the error. -I handle it.
                     }
 
@@ -172,6 +172,7 @@ class ImageProcessingFragment : Fragment() {
                         isFirstResource: Boolean
                     ): Boolean {
                         onComplete?.run()
+                        updateIfImageLoaded(true)
                         return false // let Glide set the image
                     }
                 })
@@ -182,6 +183,10 @@ class ImageProcessingFragment : Fragment() {
             builder.dontAnimate()
         }
         builder.into(imageView)
+    }
+    private fun updateIfImageLoaded(isLoaded: Boolean) {
+        isImageLoaded = isLoaded
+        binding.processImageButton.isEnabled = isLoaded
     }
     private fun deactivateImageLayout() {
         if (binding.processImageLayout.isEnabled) {
@@ -227,6 +232,9 @@ class ImageProcessingFragment : Fragment() {
         }
     }
     private fun processButtonPressed() {
+        if (isAnyTaskRunning || !isImageLoaded) {
+            return
+        }
         //We need to wait for the status to reset. so we ask it to reset from here
         //then once it is done it will execute this fragment's task
         viewModel.resetProgressAndStartTask {

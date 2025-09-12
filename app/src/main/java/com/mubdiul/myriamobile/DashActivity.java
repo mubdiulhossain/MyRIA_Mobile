@@ -9,13 +9,14 @@ import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
+import android.view.MenuItem;
 import android.view.View;
 import android.widget.PopupMenu;
+import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.view.menu.MenuBuilder;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
@@ -24,6 +25,7 @@ import androidx.lifecycle.ViewModelProvider;
 import com.mubdiul.myriamobile.databinding.ActivityDashBinding;
 import com.mubdiul.myriamobile.fragments.CameraFragment;
 import com.mubdiul.myriamobile.fragments.ImageProcessingFragment;
+import com.mubdiul.myriamobile.fragments.SettingsFragment;
 import com.mubdiul.myriamobile.models.UserSettings;
 import com.mubdiul.myriamobile.repository.FileHandlingRepository;
 import com.mubdiul.myriamobile.repository.PythonRepository;
@@ -34,6 +36,8 @@ import com.mubdiul.myriamobile.view_models.CameraState;
 import com.mubdiul.myriamobile.view_models.CameraViewModel;
 import com.mubdiul.myriamobile.view_models.DashViewModelStateFactory;
 import com.mubdiul.myriamobile.view_models.DashViewModelV2;
+import com.mubdiul.myriamobile.view_models.SettingsViewModel;
+import com.mubdiul.myriamobile.view_models.SettingsViewModelFactory;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -50,8 +54,13 @@ public class DashActivity extends AppCompatActivity {
     private ActivityResultLauncher<Intent> filePickerLauncher;
     private DashViewModelV2 dashViewModel;
     private CameraViewModel cameraViewModel;
-    private final FragmentManager fragmentManager
-            = getSupportFragmentManager();
+    private SettingsViewModel settingsViewModel;
+
+    private Boolean isAnyTaskRunning = false;
+    private MenuItem galleryItem;
+    private MenuItem settingItem;
+    private MenuItem cameraItem;
+    private final FragmentManager fragmentManager = getSupportFragmentManager();
     //to prevent user from interacting while app doing some heavy work in background
 
     @Override
@@ -78,10 +87,29 @@ public class DashActivity extends AppCompatActivity {
 
         cameraViewModel = new ViewModelProvider(this).get(CameraViewModel.class);
 
+        SettingsViewModelFactory settingsViewModelFactory = new SettingsViewModelFactory(
+                fileHandlingRepository
+        );
+
+        settingsViewModel = new ViewModelProvider(
+                this, settingsViewModelFactory
+        ).get(SettingsViewModel.class);
+
+        galleryItem = activityDashBinding.bottomNavigation
+                .getMenu()
+                .findItem(R.id.nav_gallery);
+        settingItem = activityDashBinding.bottomNavigation
+                .getMenu()
+                .findItem(R.id.nav_settings);
+        cameraItem = activityDashBinding.bottomNavigation
+                .getMenu()
+                .findItem(R.id.nav_load);
+
 
         if (savedInstanceState == null) {
             CameraFragment cameraFragment = new CameraFragment();
             ImageProcessingFragment processingFragment = new ImageProcessingFragment();
+            SettingsFragment settingsFragment = new SettingsFragment();
 
             fragmentManager.beginTransaction()
                     .add(R.id.fragmentContainer, cameraFragment, UserSettings.CAMERA_FRAGMENT)
@@ -89,9 +117,14 @@ public class DashActivity extends AppCompatActivity {
                     .commitNow(); // Camera attaches safely
 
             fragmentManager.beginTransaction()
+                    .add(R.id.fragmentContainer, settingsFragment, UserSettings.SETTINGS_FRAGMENT)
+                    .hide(settingsFragment)
+                    .commitNow();
+
+            fragmentManager.beginTransaction()
                     .add(R.id.fragmentContainer, processingFragment, UserSettings.IMAGE_PROCESSING)
                     .commitNow();
-            activityDashBinding.bottomNavigation.getMenu().findItem(R.id.nav_gallery).setChecked(true);
+            galleryItem.setChecked(true);
 
         }
 
@@ -129,19 +162,33 @@ public class DashActivity extends AppCompatActivity {
         catch (Exception e) {
             Log.e(TAG, "setupBottomNav: ", e);
         }
-
+        final boolean[] isAnySubMenuSelected = {false};
         popup.setOnMenuItemClickListener(subItem -> {
             if (subItem.getItemId() == R.id.action_camera) {
-                toggleCameraFragment();
+                if (isAnyTaskRunning) {
+                    return false;
+                }
+                isAnySubMenuSelected[0] = true;
+                switchToCameraFragment();
                 return true;
             }
             else if (subItem.getItemId() == R.id.action_gallery) {
+                if (isAnyTaskRunning) {
+                    return false;
+                }
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                 intent.setType("image/*");
                 filePickerLauncher.launch(intent);
                 return true;
             }
             return false;
+        });
+        popup.setOnDismissListener(menu -> {
+            Log.i(TAG, "setupViewListeners: isAnySubMenuSelected[0]" + isAnySubMenuSelected[0]);
+            if(!isAnySubMenuSelected[0]) {
+                setSelectionForLoadedFragment();
+            }
+            isAnySubMenuSelected[0] = false;
         });
 
         activityDashBinding.bottomNavigation.setOnItemSelectedListener(item -> {
@@ -150,6 +197,14 @@ public class DashActivity extends AppCompatActivity {
             //toggleCameraFragment();
 
             if (id == R.id.nav_load) {
+                if (isAnyTaskRunning) {
+                    Toast.makeText(
+                            this,
+                            "Please wait, a task is running",
+                            Toast.LENGTH_SHORT
+                    ).show();
+                    return false;
+                }
                 popup.show();
                 return true;
 
@@ -158,18 +213,29 @@ public class DashActivity extends AppCompatActivity {
                 return true;
 
             } else if (id == R.id.nav_settings) {
-                startActivity(new Intent(DashActivity.this, SettingsActivity.class));
+                switchToSettingsFragment();
                 return true;
             }
+
+            setSelectionForLoadedFragment();
             return false;
         });
     }
 
-    private void toggleCameraFragment() {
+    private void switchToCameraFragment() {
+
+        activityDashBinding.toolbarTitle.setText(R.string.camera_text);
 
         //TODO() optimization may be possible by refactoring the bellow inits
-        Fragment cameraFragment = fragmentManager.findFragmentByTag(UserSettings.CAMERA_FRAGMENT);
-        Fragment processingFragment = fragmentManager.findFragmentByTag(UserSettings.IMAGE_PROCESSING);
+        Fragment cameraFragment = fragmentManager.findFragmentByTag(
+                UserSettings.CAMERA_FRAGMENT
+        );
+        Fragment processingFragment = fragmentManager.findFragmentByTag(
+                UserSettings.IMAGE_PROCESSING
+        );
+        Fragment settingsFragment = fragmentManager.findFragmentByTag(
+                UserSettings.SETTINGS_FRAGMENT
+        );
 
         FragmentTransaction transaction = fragmentManager.beginTransaction();
 
@@ -181,26 +247,23 @@ public class DashActivity extends AppCompatActivity {
         }
         else if (cameraFragment.isHidden()) {
             transaction.show(cameraFragment);
-        }
-
-        if (processingFragment == null) {
-            // First time: create ImageProcessingFragment
-            processingFragment = new ImageProcessingFragment();
-            transaction.add(R.id.fragmentContainer, processingFragment, UserSettings.IMAGE_PROCESSING);
-        }
-
-        // Toggle logic
-        if (cameraFragment.isHidden()) {
-            transaction.hide(processingFragment).show(cameraFragment);
             cameraViewModel.getCameraState().setValue(CameraState.START); // Start camera
-        } else {
-            transaction.hide(cameraFragment).show(processingFragment);
-            cameraViewModel.getCameraState().setValue(CameraState.STOP); // Start camera
+        }
+
+        if (settingsFragment != null) {
+            settingsViewModel.saveSettingsToFile();
+            transaction.hide(settingsFragment);
+        }
+
+        if (processingFragment != null) {
+            transaction.hide(processingFragment);
         }
         transaction.commit();
     }
 
     private void switchToImageProcessingFragment() {
+
+        activityDashBinding.toolbarTitle.setText(R.string.app_name);
 
         Fragment cameraFragment = fragmentManager.findFragmentByTag(
                 UserSettings.CAMERA_FRAGMENT
@@ -208,29 +271,92 @@ public class DashActivity extends AppCompatActivity {
         Fragment processingFragment = fragmentManager.findFragmentByTag(
                 UserSettings.IMAGE_PROCESSING
         );
+        Fragment settingsFragment = fragmentManager.findFragmentByTag(
+                UserSettings.SETTINGS_FRAGMENT
+        );
 
         FragmentTransaction transaction = fragmentManager.beginTransaction();
 
         if (processingFragment == null) {
-
             processingFragment = new ImageProcessingFragment();
             transaction.add(
                 R.id.fragmentContainer,
                 processingFragment,
                 UserSettings.IMAGE_PROCESSING
             );
+        } else if (processingFragment.isHidden()) {
+            transaction.show(processingFragment);
         }
 
-        if (cameraFragment != null) {
+        if (cameraFragment != null && !cameraFragment.isHidden()) {
+            transaction.hide(cameraFragment);
+            cameraViewModel.getCameraState().setValue(CameraState.STOP); // Start camera
+        }
+        if (settingsFragment != null && !settingsFragment.isHidden()) {
+            settingsViewModel.saveSettingsToFile();
+            transaction.hide(settingsFragment);
+        }
+        transaction.commit();
+    }
+
+    private void switchToSettingsFragment() {
+
+        activityDashBinding.toolbarTitle.setText(R.string.settings_text);
+
+        Fragment cameraFragment = fragmentManager.findFragmentByTag(
+                UserSettings.CAMERA_FRAGMENT
+        );
+        Fragment processingFragment = fragmentManager.findFragmentByTag(
+                UserSettings.IMAGE_PROCESSING
+        );
+        Fragment settingsFragment = fragmentManager.findFragmentByTag(
+                UserSettings.SETTINGS_FRAGMENT
+        );
+
+        FragmentTransaction transaction = fragmentManager.beginTransaction();
+
+        if (settingsFragment == null) {
+            settingsFragment = new SettingsFragment();
+            transaction.add(
+                R.id.fragmentContainer,
+                settingsFragment,
+                UserSettings.SETTINGS_FRAGMENT
+            );
+        } else if (settingsFragment.isHidden()) {
+            transaction.show(settingsFragment);
+        }
+
+        if (cameraFragment != null && !cameraFragment.isHidden()) {
             transaction.hide(cameraFragment);
             cameraViewModel.getCameraState().setValue(CameraState.STOP); // Start camera
         }
 
-        transaction.show(processingFragment);
+        if (processingFragment != null && !processingFragment.isHidden()) {
+            transaction.hide(processingFragment);
+        }
         transaction.commit();
 
     }
-
+    private void setSelectionForLoadedFragment() {
+        Fragment cameraFragment = fragmentManager.findFragmentByTag(
+                UserSettings.CAMERA_FRAGMENT
+        );
+        Fragment processingFragment = fragmentManager.findFragmentByTag(
+                UserSettings.IMAGE_PROCESSING
+        );
+        Fragment settingsFragment = fragmentManager.findFragmentByTag(
+                UserSettings.SETTINGS_FRAGMENT
+        );
+        if (cameraFragment != null && !cameraFragment.isHidden()) {
+            cameraItem.setChecked(true);
+        }
+        if (processingFragment != null && !processingFragment.isHidden()) {
+            galleryItem.setChecked(true);
+        }
+        if (settingsFragment != null && !settingsFragment.isHidden()) {
+            settingItem.setChecked(true);
+        }
+    }
     private void observers(){
         //File Picker
         filePickerLauncher = registerForActivityResult(
@@ -293,7 +419,7 @@ public class DashActivity extends AppCompatActivity {
                 case ProcessingState.CompletedProgress completedProgress ->{
                         activityDashBinding.progressStatusView.progressStatusUpdateText(
                                 completedProgress.getTitle(),
-                                null,
+                                "Click on the image to manage.",
                                 100
                         );
                         activityDashBinding.progressStatusView.hideProgressStatus(
@@ -310,6 +436,28 @@ public class DashActivity extends AppCompatActivity {
             activityDashBinding.progressStatusView.activateProgressStatus();
             runnable.run();
         });
+        dashViewModel.isLoadRunning().observe(this, isRunning-> {
+            isAnyTaskRunning = isRunning;
+        });
+        dashViewModel.isProcessRunning().observe(this, isRunning-> {
+            isAnyTaskRunning = isRunning;
+        });
+        settingsViewModel.getSettingsSaved().observe(this, saved -> {
+
+            if (saved!=null) {
+                if (saved) {
+                    Toast.makeText(this, "Settings Saved", Toast.LENGTH_SHORT).show();
+                }
+                else {
+                    Toast.makeText(
+                            this,
+                            "Failed to save in local storage!",
+                            Toast.LENGTH_SHORT
+                    ).show();
+                    settingsViewModel.getSettingsSaved().setValue(null);
+                }
+            }
+        });
     }
 
     @Override
@@ -323,12 +471,9 @@ public class DashActivity extends AppCompatActivity {
         //dashViewModel.fetchSettings(); //TODO() verify works
     }
     private void onResultFound(Uri uri) {
-        Log.i(TAG, "onResultFound: ran");
         //switchToImageProcessingFragment();
 
         activityDashBinding.bottomNavigation.setSelectedItemId(R.id.nav_gallery);
-        activityDashBinding.bottomNavigation.getMenu().findItem(R.id.nav_gallery).setChecked(true);
-
         activityDashBinding.progressStatusView.showProgressStatusView(() -> {
             Log.i(TAG, "onResultFound: Fade-in finished, now starting next operation...");
             dashViewModel.loadPreprocessOriginal(uri);

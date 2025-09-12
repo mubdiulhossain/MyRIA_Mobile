@@ -3,31 +3,28 @@ package com.mubdiul.myriamobile.fragments
 import android.app.AlertDialog
 import android.os.Bundle
 import android.util.TypedValue
-import android.view.*
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.SeekBar
-import android.widget.Toast
-import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.fragment.app.Fragment
-import androidx.lifecycle.ViewModelProvider
+import androidx.fragment.app.activityViewModels
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.textview.MaterialTextView
 import com.mubdiul.myriamobile.R
 import com.mubdiul.myriamobile.databinding.FragmentSettingsBinding
-import com.mubdiul.myriamobile.models.UserSettings
-import com.mubdiul.myriamobile.repository.FileHandlingRepository
 import com.mubdiul.myriamobile.view_models.SettingsViewModel
-import com.mubdiul.myriamobile.view_models.SettingsViewModelFactory
 import yuku.ambilwarna.AmbilWarnaDialog
 
 class SettingsFragment : Fragment() {
 
+    private val TAG = "SettingsFragment"
     private var _binding: FragmentSettingsBinding? = null
+    private val viewModel: SettingsViewModel by activityViewModels()
     private val binding get() = _binding!!
-
-    private lateinit var viewModel: SettingsViewModel
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
@@ -39,28 +36,19 @@ class SettingsFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        listeners()
+    }
 
-        val repo = FileHandlingRepository.getInstance(requireContext())
-        val factory = SettingsViewModelFactory(repo)
-        viewModel = ViewModelProvider(this, factory)[SettingsViewModel::class.java]
+    override fun onResume() {
+        super.onResume()
+
+        viewModel.hashCodeBeforeAnyChange()
 
         initMaskColorSettingLayout()
         initImageSettingsView()
         imageSettingUpdates()
         initUISettings()
-        listeners()
     }
-
-    private fun initUISettings() {
-        when (UserSettings.uiSettings.darkModeConfig) {
-            AppCompatDelegate.MODE_NIGHT_YES -> binding.radioDark.isChecked = true
-            AppCompatDelegate.MODE_NIGHT_NO -> binding.radioLight.isChecked = true
-            else -> binding.radioSystem.isChecked = true
-        }
-        binding.autoHideErrorStatus.isChecked = UserSettings.uiSettings.autoHideErrorList
-        binding.autoHideCompletedProgress.isChecked = UserSettings.uiSettings.autoHideCompleteStatus
-    }
-
     private fun listeners() {
         binding.themeModeGroup.setOnCheckedChangeListener { _, checkedId ->
             val mode = when (checkedId) {
@@ -69,60 +57,39 @@ class SettingsFragment : Fragment() {
                 R.id.radioLight -> AppCompatDelegate.MODE_NIGHT_NO
                 else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
             }
-            UserSettings.uiSettings.darkModeConfig = mode
+            viewModel.userSettings.uiSettings.darkModeConfig = mode
             AppCompatDelegate.setDefaultNightMode(mode)
-        }
-
-        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) {
-            isEnabled = false
-            viewModel.saveSettingsToFile()
-        }
-
-        binding.toolbar.setNavigationOnClickListener {
-            requireActivity().onBackPressedDispatcher.onBackPressed()
         }
 
         binding.colorResetButton.setOnClickListener { initDefaultMaskColorView() }
         binding.resetImageSettingsButton.setOnClickListener { initDefaultImageSettings() }
-
-        viewModel.settingsSaved.observe(viewLifecycleOwner) { saved ->
-            saved?.let {
-                if (it) {
-                    Toast.makeText(requireContext(), "All Saved", Toast.LENGTH_LONG).show()
-                    requireActivity().supportFragmentManager.popBackStack()
-                } else {
-                    Toast.makeText(requireContext(), "Failed to save in local storage!", Toast.LENGTH_LONG).show()
-                }
-                viewModel.settingsSaved.value = null
-            }
-        }
     }
 
     private fun initImageSettingsView() {
-        binding.identifyROICheckbox.isChecked = UserSettings.imageSettings.identifyROI
-        binding.odDLAssistCheckBox.isChecked = UserSettings.imageSettings.odDlAssists
+        binding.identifyROICheckbox.isChecked = viewModel.userSettings.imageSettings.identifyROI
+        binding.odDLAssistCheckBox.isChecked = viewModel.userSettings.imageSettings.odDlAssists
 
-        val resizeValue = (UserSettings.imageSettings.resizeFactor * 100).toInt()
+        val resizeValue = (viewModel.userSettings.imageSettings.resizeFactor * 100).toInt()
         binding.seekBarResizeSetting.progress = resizeValue - 25
         binding.textViewResizeSeekLabel.text = "$resizeValue%"
     }
 
     private fun imageSettingUpdates() {
         binding.identifyROICheckbox.setOnCheckedChangeListener { button, checked ->
-            UserSettings.imageSettings.setIdentifyROISafe(checked)
-            if (button.isChecked != UserSettings.imageSettings.identifyROI) {
-                button.isChecked = UserSettings.imageSettings.identifyROI
+            viewModel.userSettings.imageSettings.setIdentifyROISafe(checked)
+            if (button.isChecked != viewModel.userSettings.imageSettings.identifyROI) {
+                button.isChecked = viewModel.userSettings.imageSettings.identifyROI
             }
         }
 
         binding.odDLAssistCheckBox.setOnCheckedChangeListener { _, checked ->
-            UserSettings.imageSettings.odDlAssists = checked
+            viewModel.userSettings.imageSettings.odDlAssists = checked
         }
 
         binding.seekBarResizeSetting.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onStopTrackingTouch(seekBar: SeekBar) {
                 val resizeValue = (seekBar.progress + 25) / 100.0
-                UserSettings.imageSettings.resizeFactor = resizeValue
+                viewModel.userSettings.imageSettings.resizeFactor = resizeValue
             }
             override fun onStartTrackingTouch(seekBar: SeekBar) {}
             override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
@@ -130,37 +97,36 @@ class SettingsFragment : Fragment() {
             }
         })
     }
-
-    private fun initDefaultMaskColorView() {
-        AlertDialog.Builder(requireContext())
-            .setMessage("Reset Mask to default?")
-            .setPositiveButton("Yes") { _, _ ->
-                binding.maskColorSettingsLinearLayout.removeAllViews()
-                UserSettings.resetMasksColorSettings()
-                initMaskColorSettingLayout()
-            }
-            .setNegativeButton("No", null)
-            .show()
-    }
-
     private fun initDefaultImageSettings() {
         AlertDialog.Builder(requireContext())
             .setMessage("Reset Image Settings to default?")
             .setPositiveButton("Yes") { _, _ ->
-                UserSettings.resetImageSettings()
+                viewModel.userSettings.resetImageSettings()
                 initImageSettingsView()
             }
             .setNegativeButton("No", null)
             .show()
     }
 
+    private fun initDefaultMaskColorView() {
+        AlertDialog.Builder(requireContext())
+            .setMessage("Reset Mask to default?")
+            .setPositiveButton("Yes") { _, _ ->
+
+                viewModel.userSettings.resetMasksColorSettings()
+                initMaskColorSettingLayout()
+            }
+            .setNegativeButton("No", null)
+            .show()
+    }
     private fun initMaskColorSettingLayout() {
-        for ((key, value) in UserSettings.maskColorSettings) {
+        binding.maskColorSettingsLinearLayout.removeAllViews()
+        for ((key, value) in viewModel.userSettings.maskColorSettings) {
             val layout = LinearLayout(requireContext()).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(10, 0, 10, 0) }
+                ).apply { setMargins(5, 0, 5, 0) }
                 setPadding(10, 10, 10, 10)
             }
 
@@ -171,7 +137,7 @@ class SettingsFragment : Fragment() {
                     1f
                 )
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                text = "${UserSettings.defaultIDsAndText[key]}: "
+                text = "${viewModel.userSettings.defaultIDsAndText[key]}: "
                 tag = key
             }
 
@@ -201,10 +167,22 @@ class SettingsFragment : Fragment() {
         AmbilWarnaDialog(requireContext(), defaultColor, object : AmbilWarnaDialog.OnAmbilWarnaListener {
             override fun onCancel(dialog: AmbilWarnaDialog) {}
             override fun onOk(dialog: AmbilWarnaDialog, color: Int) {
-                UserSettings.maskColorSettings[view.tag as String] = color
+                if (viewModel.userSettings.maskColorSettings.containsKey(view.tag.toString())) {
+                    viewModel.userSettings.maskColorSettings[view.tag.toString()] = color
+                }
                 view.setBackgroundColor(color)
             }
         }).show()
+    }
+
+    private fun initUISettings() {
+        when (viewModel.userSettings.uiSettings.darkModeConfig) {
+            AppCompatDelegate.MODE_NIGHT_YES -> binding.radioDark.isChecked = true
+            AppCompatDelegate.MODE_NIGHT_NO -> binding.radioLight.isChecked = true
+            else -> binding.radioSystem.isChecked = true
+        }
+        binding.autoHideErrorStatus.isChecked = viewModel.userSettings.uiSettings.autoHideErrorList
+        binding.autoHideCompletedProgress.isChecked = viewModel.userSettings.uiSettings.autoHideCompleteStatus
     }
 
     override fun onDestroyView() {

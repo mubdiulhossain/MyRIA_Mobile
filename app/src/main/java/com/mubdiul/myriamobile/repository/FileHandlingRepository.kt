@@ -37,12 +37,12 @@ class FileHandlingRepository private constructor(private val context: Context) {
         }
     }
 
-    suspend fun saveSettings() = withContext(Dispatchers.IO) {
+    suspend fun saveSettings(userSettings: UserSettings) = withContext(Dispatchers.IO) {
         try {
             val settingsDirPath = createSubDirectory("Settings") ?: return@withContext false
             val settingsFile = File(settingsDirPath, "settings.json")
 
-            settingsFile.writeText(UserSettings.toJson())
+            settingsFile.writeText(userSettings.toJson())
             true
         }
         catch (e: Exception) {

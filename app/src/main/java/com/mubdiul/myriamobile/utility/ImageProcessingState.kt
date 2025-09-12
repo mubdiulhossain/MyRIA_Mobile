@@ -25,8 +25,6 @@ data class OverLayState(
 
 data class ImageProcessingState( //vals in order
     val imageContentURI: Uri,
-    val imageAppScopePath: String? = null,
-
     val fundusClassification: LoadingState,
 
     // preprocessing

@@ -13,9 +13,14 @@ object UserSettings {
     var maskColorSettings: LinkedHashMap<String, Int> = defaultMaskColorCodes()
     var uiSettings: UISettings = UISettings()
 
+    val currentSettingsHashCode: Int
+        get() = arrayOf(imageSettings, maskColorSettings, uiSettings).contentHashCode()
+
+
     val defaultIDsAndText: LinkedHashMap<String, String> = defaultIDsAndTextCodes()
     const val IMAGE_PROCESSING = "IMAGE_PROCESSING_FRAGMENT"
     const val CAMERA_FRAGMENT = "CAMERA_FRAGMENT"
+    const val SETTINGS_FRAGMENT = "SETTINGS_FRAGMENT"
     const val ORIGINAL_IMAGE_FILE_NAME = "original_fundus.png"
     const val OVERLAY_IMAGE_FILE_NAME = "overlay_mask.png"
 
@@ -123,9 +128,9 @@ object UserSettings {
 
 data class ImageSettings(
     var odDlAssists: Boolean = true,
-    var resizeFactor: Double = 1.0, // no resize
-    var identifyROI: Boolean = false,
-    var doFundusClassification: Boolean = false,
+    var resizeFactor: Double = 1.0, // no resize, scale 0.0-1.0
+    var doFundusClassification: Boolean = true,
+    var identifyROI: Boolean = true,
     var autoCaptureFundusImage: Boolean = false
 ) {
     init {

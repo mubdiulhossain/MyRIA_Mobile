@@ -24,7 +24,6 @@
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/captureOrLoadText"
-            android:background="?android:attr/colorBackground"
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:maxWidth="320dp"
@@ -33,7 +32,8 @@
             android:adjustViewBounds="true"
             android:gravity="center"
             android:scaleType="fitCenter"
-
+            android:background="@color/loaded_image_background"
+            android:textColor="@color/white"
             android:text="@string/capture_or_load_text"
             app:layout_constraintBottom_toTopOf="@+id/fileNameText"
             app:layout_constraintEnd_toEndOf="parent"
@@ -49,8 +49,6 @@
             android:maxWidth="320dp"
             android:maxHeight="320dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/splash_screen"
-
             app:layout_constraintBottom_toTopOf="@+id/fileNameText"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
@@ -71,8 +69,8 @@
             app:layout_constraintStart_toStartOf="@id/imageViewOriginal"
             app:layout_constraintEnd_toEndOf="@id/imageViewOriginal"/>
 
-
         <com.google.android.material.textview.MaterialTextView
+            android:padding="10dp"
             android:id="@+id/fileNameText"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
