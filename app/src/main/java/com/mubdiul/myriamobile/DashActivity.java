@@ -28,13 +28,12 @@ import com.mubdiul.myriamobile.fragments.ImageProcessingFragment;
 import com.mubdiul.myriamobile.fragments.SettingsFragment;
 import com.mubdiul.myriamobile.models.UserSettings;
 import com.mubdiul.myriamobile.repository.FileHandlingRepository;
-import com.mubdiul.myriamobile.repository.PythonRepository;
-import com.mubdiul.myriamobile.repository.Res50UNetRepository;
+import com.mubdiul.myriamobile.repository.ServiceRepository;
 import com.mubdiul.myriamobile.utility.ErrorListDialog;
 import com.mubdiul.myriamobile.utility.ProcessingState;
 import com.mubdiul.myriamobile.view_models.CameraState;
 import com.mubdiul.myriamobile.view_models.CameraViewModel;
-import com.mubdiul.myriamobile.view_models.DashViewModelStateFactory;
+import com.mubdiul.myriamobile.view_models.DashViewModelFactory;
 import com.mubdiul.myriamobile.view_models.DashViewModelV2;
 import com.mubdiul.myriamobile.view_models.SettingsViewModel;
 import com.mubdiul.myriamobile.view_models.SettingsViewModelFactory;
@@ -70,22 +69,15 @@ public class DashActivity extends AppCompatActivity {
         activityDashBinding = ActivityDashBinding.inflate(getLayoutInflater());
         setContentView(activityDashBinding.getRoot());
 
-        FileHandlingRepository fileHandlingRepository =
-                FileHandlingRepository.Companion.getInstance(getApplicationContext());
+        ServiceRepository serviceRepository = ServiceRepository.INSTANCE;
 
-        DashViewModelStateFactory dashViewModelFactory =
-                new DashViewModelStateFactory(
-                    fileHandlingRepository,
-                    PythonRepository.INSTANCE,
-                    Res50UNetRepository.INSTANCE
-                );
-
-        dashViewModel = new ViewModelProvider(
-                this,
-                dashViewModelFactory
-        ).get(DashViewModelV2.class);
+        dashViewModel = new ViewModelProvider(this, new DashViewModelFactory(serviceRepository))
+                .get(DashViewModelV2.class);
 
         cameraViewModel = new ViewModelProvider(this).get(CameraViewModel.class);
+
+        FileHandlingRepository fileHandlingRepository =
+                FileHandlingRepository.Companion.getInstance(getApplicationContext());
 
         SettingsViewModelFactory settingsViewModelFactory = new SettingsViewModelFactory(
                 fileHandlingRepository
@@ -104,7 +96,6 @@ public class DashActivity extends AppCompatActivity {
         cameraItem = activityDashBinding.bottomNavigation
                 .getMenu()
                 .findItem(R.id.nav_load);
-
 
         if (savedInstanceState == null) {
             CameraFragment cameraFragment = new CameraFragment();
@@ -436,10 +427,7 @@ public class DashActivity extends AppCompatActivity {
             activityDashBinding.progressStatusView.activateProgressStatus();
             runnable.run();
         });
-        dashViewModel.isLoadRunning().observe(this, isRunning-> {
-            isAnyTaskRunning = isRunning;
-        });
-        dashViewModel.isProcessRunning().observe(this, isRunning-> {
+        dashViewModel.isAnyTaskRunning().observe(this, isRunning-> {
             isAnyTaskRunning = isRunning;
         });
         settingsViewModel.getSettingsSaved().observe(this, saved -> {
@@ -476,7 +464,7 @@ public class DashActivity extends AppCompatActivity {
         activityDashBinding.bottomNavigation.setSelectedItemId(R.id.nav_gallery);
         activityDashBinding.progressStatusView.showProgressStatusView(() -> {
             Log.i(TAG, "onResultFound: Fade-in finished, now starting next operation...");
-            dashViewModel.loadPreprocessOriginal(uri);
+            dashViewModel.loadNewImage(uri);
         });
     }
 
@@ -487,7 +475,7 @@ public class DashActivity extends AppCompatActivity {
         Bundle bundle = new Bundle();
 
         bundle.putSerializable("image_hashmap", processedOutputs);
-        intent.putExtra("originalImage", dashViewModel.getOriginalImagePath()); //TODO()
+        //intent.putExtra("originalImage", dashViewModel.getOriginalImagePath()); //TODO()
 
         intent.putExtras(bundle);
 

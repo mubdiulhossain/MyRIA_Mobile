@@ -33,7 +33,6 @@ object UserSettings {
     // we don't want to change imageDirs. but the paths are generated first. so no choice but to
     // use var
     var imageDirs: ImageDirectories? = null
-
     private val gson = Gson()
 
     init {
@@ -50,9 +49,7 @@ object UserSettings {
     fun initImageDirs(
         mRIACapturedPath: String,
         originalImagePath: String,
-        rbvMaskFolderPath: String,
-        odMaskFolderPath: String,
-        lesionMaskFolderPath: String,
+        processedMaskFolderPath: String,
         overlayMaskSavePath: String,
         settingsPath: String
     ) {
@@ -60,9 +57,7 @@ object UserSettings {
             imageDirs = ImageDirectories(
                 mRIACapturedPath,
                 originalImagePath,
-                rbvMaskFolderPath,
-                odMaskFolderPath,
-                lesionMaskFolderPath,
+                processedMaskFolderPath,
                 overlayMaskSavePath,
                 settingsPath
             )
@@ -172,9 +167,7 @@ data class ModelSettings(
 data class ImageDirectories(
     val mRIACapturedPath: String,
     val originalImagePath: String,
-    val rbvMaskFolderPath: String,
-    val odMaskFolderPath: String,
-    val lesionMaskFolderPath: String,
+    val processedMaskFolderPath: String,
     val overlayMaskSavePath: String,
     val settingsPath : String
 )

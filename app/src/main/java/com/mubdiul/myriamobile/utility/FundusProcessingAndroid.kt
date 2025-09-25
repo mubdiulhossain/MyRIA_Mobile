@@ -1,8 +1,12 @@
 package com.mubdiul.myriamobile.utility
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Environment
+import android.util.Half
+import android.util.Log
+import androidx.annotation.HalfFloat
 import androidx.core.graphics.createBitmap
 import org.opencv.android.Utils
 import org.opencv.core.Core
@@ -11,6 +15,7 @@ import org.opencv.core.Mat
 
 import org.opencv.core.Scalar
 import org.opencv.core.Size
+import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
 import java.io.File
 import java.io.FileInputStream
@@ -20,6 +25,97 @@ import java.io.IOException
 import java.util.Objects
 
 object FundusProcessingAndroid {
+
+    private val TAG = "FundusProcessingAndroid"
+
+    @SuppressLint("UseKtx")
+    fun overlayMasks(
+        allProcessedMasksMat: LinkedHashMap<String, Mat>,
+        overlayableMask: LinkedHashMap<String, Boolean>,
+        maskColorSettings: LinkedHashMap<String, Int>,
+        width: Int,
+        height: Int
+    ): Bitmap {
+        // Create transparent overlay (BGRA, 4 channels)
+        val overlay = Mat.zeros(height, width, CvType.CV_8UC4)
+
+        try {
+            for ((key, mask) in allProcessedMasksMat) {
+
+                if (overlayableMask[key] != true) continue // skip if not enabled
+                if (mask.empty()) continue
+                val colorInt = maskColorSettings[key] ?: continue
+
+                // Extract RGBA from the int color
+                val a = (colorInt shr 24) and 0xFF
+                val r = (colorInt shr 16) and 0xFF
+                val g = (colorInt shr 8) and 0xFF
+                val b = colorInt and 0xFF
+                // RGB → BGRA (because OpenCV uses BGR internally)
+                val color = Scalar(r.toDouble(), g.toDouble(), b.toDouble(), a.toDouble())
+                // Ensure mask is single-channel (binary)
+                val grayMask = if (mask.channels() > 1) {
+                    val temp = Mat()
+                    Imgproc.cvtColor(mask, temp, Imgproc.COLOR_BGR2GRAY)
+                    temp
+                } else {
+                    mask.clone()
+                }
+
+                // Create a 4-channel colored mask (BGRA)
+                val coloredMask = Mat.zeros(mask.size(), CvType.CV_8UC4)
+                val maskIndices = Mat()
+
+                // Select pixels equal to 0 (true positives)
+                Core.compare(grayMask, Scalar(0.0), maskIndices, Core.CMP_EQ)
+
+                // Set color where mask is true
+                coloredMask.setTo(color, maskIndices)
+
+                // Add colored mask to overlay
+                Core.add(overlay, coloredMask, overlay)
+
+                // Release intermediate Mats
+                grayMask.release()
+                coloredMask.release()
+                maskIndices.release()
+            }
+
+            // Convert overlay Mat to Bitmap
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            Utils.matToBitmap(overlay, bitmap)
+            return bitmap
+        } finally {
+            overlay.release()
+        }
+    }
+
+    fun saveMasksToCache(
+        mapOfLesionMats: LinkedHashMap<String, Mat>,
+        allProcessedMasksPath : LinkedHashMap<String, String>,
+        folderPath: String
+    ): LinkedHashMap<String, String> {
+        val savedPaths = LinkedHashMap<String, String>()
+
+        for ((key, mat) in mapOfLesionMats) {
+            if (allProcessedMasksPath.containsKey(key)) continue
+            try {
+                val filePath = "$folderPath/$key.png"
+
+                // Save as grayscale PNG
+                val success = Imgcodecs.imwrite(filePath, mat)
+                if (success) {
+                    savedPaths[key] = filePath
+                } else {
+                    Log.i(TAG, "Failed to save mask: $key")
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+        return savedPaths
+    }
+
 
     //TODO() legacy. will be removed
     fun changeMaskColor(mask: Bitmap, previousColor: Int, newColor: Int): Bitmap {
@@ -53,7 +149,7 @@ object FundusProcessingAndroid {
         val root: String? = Environment.getExternalStoragePublicDirectory(
             Environment.DIRECTORY_PICTURES
         ).toString()
-        val myDir = File(root + "/MyRIASaved")
+        val myDir = File("$root/MyRIASaved")
         if (!myDir.exists()) {
             val result = myDir.mkdirs()
             //Log.i(TAG, "SaveImage: " + result)
@@ -72,7 +168,7 @@ object FundusProcessingAndroid {
             } finally {
                 try {
                     if (out != null) {
-                        savePath = file.getAbsolutePath()
+                        savePath = file.absolutePath
                         out.flush()
                         out.close()
                     }

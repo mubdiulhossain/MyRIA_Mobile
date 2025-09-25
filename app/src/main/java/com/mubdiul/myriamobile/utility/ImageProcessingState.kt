@@ -19,7 +19,17 @@ data class ModuleState(
 ) : BaseState
 
 data class OverLayState(
-    val currentOverlayableMaskPaths : LinkedHashMap<String, String> = linkedMapOf(),
+    val overlayableMask : LinkedHashMap<String, Boolean> = linkedMapOf(
+        "bloodVesselMask" to true,
+        "opticCircleMask" to true,
+        "opticCenterMask" to true,
+        "lesion_output_0" to true,
+        "lesion_output_1" to true,
+        "lesion_output_2" to true,
+        "lesion_output_3" to true,
+        "lesion_output_4" to true
+    ),
+
     val maskColorVersion: Int = 0
 )
 
@@ -35,8 +45,6 @@ data class ImageProcessingState( //vals in order
     val retinalBloodVessel: ModuleState,
     val opticDisc: ModuleState,
     val diabeticRetinopathy: ModuleState,
-
-    val allProcessedMaskPaths : LinkedHashMap<String, String> = linkedMapOf(),
     // UI overlays
     val overLayState: OverLayState,
 

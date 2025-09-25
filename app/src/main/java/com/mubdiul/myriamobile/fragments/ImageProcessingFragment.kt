@@ -119,10 +119,7 @@ class ImageProcessingFragment : Fragment() {
                     null
                 )
             })
-            viewModel.isLoadRunning.observe(viewLifecycleOwner, Observer { isRunning->
-                binding.processImageButton.isEnabled = isImageLoaded && !isRunning
-            })
-            viewModel.isProcessRunning.observe(viewLifecycleOwner, Observer { isRunning->
+            viewModel.isAnyTaskRunning.observe(viewLifecycleOwner, Observer { isRunning->
                 binding.processImageButton.isEnabled = isImageLoaded && !isRunning
             })
         }
@@ -239,7 +236,7 @@ class ImageProcessingFragment : Fragment() {
         //then once it is done it will execute this fragment's task
         viewModel.resetProgressAndStartTask {
             Log.i(TAG, "Fade-in finished, now starting next operation...")
-            viewModel.runProcess()
+            viewModel.startProcessing()
         }
     }
 }

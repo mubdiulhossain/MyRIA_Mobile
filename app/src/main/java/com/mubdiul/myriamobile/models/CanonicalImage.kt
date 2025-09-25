@@ -31,6 +31,14 @@ class CanonicalImage(
     fun getMat(): Mat {
         return canonicalMat
     }
+    fun getWidth(): Int {
+        return if (!canonicalMat.empty()) canonicalMat.width() else 0
+    }
+
+    fun getHeight(): Int {
+        return if (!canonicalMat.empty()) canonicalMat.height() else 0
+    }
+
     /**
      * Converts the canonical Mat into a Bitmap for display in Android UI.
      *
@@ -40,38 +48,6 @@ class CanonicalImage(
         val bitmap = createBitmap(canonicalMat.cols(), canonicalMat.rows())
         Utils.matToBitmap(canonicalMat, bitmap)
         return bitmap
-    }
-
-    /**
-     * Converts the canonical Mat into a ByteBuffer for ML model inference.
-     * - Resizes the Mat to the target width & height before conversion.
-     * - Normalizes pixel values to [0,1] range as Float.
-     *
-     * @param width  Desired width for the model input.
-     * @param height Desired height for the model input.
-     * @return Direct ByteBuffer containing normalized pixel data in RGB order.
-     */
-    fun toByteBufferFloat(width: Int, height: Int): ByteBuffer {
-        val resized = Mat()
-        Imgproc.resize(canonicalMat, resized, Size(width.toDouble(), height.toDouble()))
-        val bitmap = createBitmap(width, height)
-        Utils.matToBitmap(resized, bitmap)
-        resized.release()
-
-        val buffer = ByteBuffer.allocateDirect(width * height * 3 * 4) // 3 channels * float32
-        buffer.order(ByteOrder.nativeOrder())
-
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-
-        for (pixel in pixels) {
-            buffer.putFloat(((pixel shr 16) and 0xFF) / 255f) // R
-            buffer.putFloat(((pixel shr 8) and 0xFF) / 255f)  // G
-            buffer.putFloat((pixel and 0xFF) / 255f)          // B
-        }
-
-        buffer.rewind()
-        return buffer
     }
 
     /**
@@ -96,6 +72,12 @@ class CanonicalImage(
 
         resizedMat.release()
         return inputBuffer
+    }
+    fun matToByteArray() : ByteArray{
+        return ByteArray(canonicalMat.total().toInt() * canonicalMat.channels()).let { fundusByteArray ->
+            canonicalMat.get(0, 0, fundusByteArray)
+            fundusByteArray
+        }
     }
 
     /**
@@ -125,15 +107,6 @@ class CanonicalImage(
             rgbMat.release()
             return CanonicalImage(rgbMat, fileName)
         }
-    }
-
-    /**
-     * Crops the canonical Mat using the given ROI rectangle.
-     *
-     * @param roi OpenCV Rect specifying the crop region.
-     */
-    fun applyROI(roi: Rect) {
-        canonicalMat = Mat(canonicalMat, roi).clone()
     }
 
     /**
