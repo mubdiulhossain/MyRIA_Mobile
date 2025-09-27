@@ -15,6 +15,9 @@ class SettingsViewModel(
     private val _settingsSaved = MutableLiveData<Boolean?>(null)
     val settingsSaved: MutableLiveData<Boolean?> = _settingsSaved
 
+    private val _executeRestart = MutableLiveData(false)
+    val executeRestart: MutableLiveData<Boolean?> = _executeRestart
+
     val userSettings = UserSettings
 
     private var currentSettingsHashCode: Int = 0
@@ -23,7 +26,7 @@ class SettingsViewModel(
         currentSettingsHashCode = userSettings.currentSettingsHashCode
     }
 
-    fun saveSettingsToFile() {
+    fun saveSettingsToFile(restartRequired: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
 
             if (currentSettingsHashCode != userSettings.currentSettingsHashCode) {
@@ -32,6 +35,8 @@ class SettingsViewModel(
                 )
                 hashCodeBeforeAnyChange()
             }
+
+            _executeRestart.postValue(restartRequired)
         }
     }
 

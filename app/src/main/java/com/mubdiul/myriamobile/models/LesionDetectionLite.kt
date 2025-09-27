@@ -24,8 +24,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class LesionDetectionLite(
-    private val appContext: Context,
-    private val useGPU: Boolean
+    private val appContext: Context
 ) {
     private val TAG = "LesionDetectionLite"
 
@@ -53,12 +52,12 @@ class LesionDetectionLite(
     private val outputBuffer: ByteBuffer = ByteBuffer.allocateDirect(outputSize * 4)
         .order(ByteOrder.nativeOrder())
 
-    suspend fun loadModel() : Boolean
+    suspend fun loadModel(useGPU: Boolean) : Boolean
     = withContext(inferenceDispatcher){
         try {
             Log.i(TAG, "Initializing Resnet50UNet...")
             val modelBuffer = loadModelFile(appContext)
-            val options = setupInterpreterOptions()
+            val options = setupInterpreterOptions(useGPU)
             interpreter = Interpreter(modelBuffer, options)
             modelBuffer.rewind()
             Log.i(TAG, "Resnet50UNet initialized.")
@@ -86,7 +85,7 @@ class LesionDetectionLite(
         }
 
     }
-    private fun setupInterpreterOptions(): Interpreter.Options {
+    private fun setupInterpreterOptions(useGPU: Boolean): Interpreter.Options {
 
         closeModel()
 

@@ -13,6 +13,8 @@ object Constants {
     const val RBV_IMAGE_SIZE = "PLACEHOLDER_INT"
     const val LESION_IMAGE_SIZE = 640
 
+    const val USE_GPU_TAG = "USE_GPU"
+
     const val CHANNEL_ID = "com.mubdiul.mria.image_processing_channel"
     const val CHANNEL_NAME = "mRIA Progress Status Notifications"
     const val CHANNEL_DESCRIPTION = "Shows notifications for ongoing tasks."

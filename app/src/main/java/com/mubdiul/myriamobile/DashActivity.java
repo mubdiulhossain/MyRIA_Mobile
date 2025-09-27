@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Process;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
@@ -284,7 +285,7 @@ public class DashActivity extends AppCompatActivity implements ExitConfirmationD
         }
 
         if (settingsFragment != null) {
-            settingsViewModel.saveSettingsToFile();
+            settingsViewModel.saveSettingsToFile(false);
             transaction.hide(settingsFragment);
         }
 
@@ -326,7 +327,7 @@ public class DashActivity extends AppCompatActivity implements ExitConfirmationD
             cameraViewModel.getCameraState().setValue(CameraState.STOP); // Start camera
         }
         if (settingsFragment != null && !settingsFragment.isHidden()) {
-            settingsViewModel.saveSettingsToFile();
+            settingsViewModel.saveSettingsToFile(false);
             transaction.hide(settingsFragment);
         }
         transaction.commit();
@@ -512,6 +513,25 @@ public class DashActivity extends AppCompatActivity implements ExitConfirmationD
                 }
             }
         });
+        settingsViewModel.getExecuteRestart().observe(this, execute -> {
+            Log.i(TAG, "observers: "+execute);
+            if (execute!=null && execute) {
+                Log.i(TAG, "observers: getExecuteRestart");
+                restartApplication();
+            }
+        });
+    }
+    private void restartApplication() {
+        Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+
+            startActivity(intent);
+
+            Process.killProcess(Process.myPid());
+        } else {
+            Log.e("RestartApp", "Could not find launch intent for package: " + getPackageName());
+        }
     }
 
     @Override

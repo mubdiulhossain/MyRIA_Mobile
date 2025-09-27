@@ -16,10 +16,12 @@ import com.google.android.material.card.MaterialCardView
 import com.google.android.material.textview.MaterialTextView
 import com.mubdiul.myriamobile.R
 import com.mubdiul.myriamobile.databinding.FragmentSettingsBinding
+import com.mubdiul.myriamobile.dialogs.SettingsPendingRestartDialog
+import com.mubdiul.myriamobile.utility.Constants
 import com.mubdiul.myriamobile.view_models.SettingsViewModel
 import yuku.ambilwarna.AmbilWarnaDialog
 
-class SettingsFragment : Fragment() {
+class SettingsFragment : Fragment(), SettingsPendingRestartDialog.RestartConfirmationListener {
 
     private val TAG = "SettingsFragment"
     private var _binding: FragmentSettingsBinding? = null
@@ -41,7 +43,6 @@ class SettingsFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-
         viewModel.hashCodeBeforeAnyChange()
 
         initMaskColorSettingLayout()
@@ -68,17 +69,39 @@ class SettingsFragment : Fragment() {
     private fun initImageSettingsView() {
         binding.identifyROICheckbox.isChecked = viewModel.userSettings.imageSettings.identifyROI
         binding.odDLAssistCheckBox.isChecked = viewModel.userSettings.imageSettings.odDlAssists
+        binding.useGPUForLesion.isChecked = viewModel.userSettings.imageSettings.useGPUForLesion
 
         val resizeValue = (viewModel.userSettings.imageSettings.resizeFactor * 100).toInt()
         binding.seekBarResizeSetting.progress = resizeValue - 25
         binding.textViewResizeSeekLabel.text = "$resizeValue%"
     }
-
+    override fun onRestartConfirmed(confirmed : Boolean, settingsTag: String) {
+        if (settingsTag == Constants.USE_GPU_TAG) {
+            if (confirmed) {
+                viewModel.userSettings.imageSettings.useGPUForLesion = binding.useGPUForLesion.isChecked
+                viewModel.saveSettingsToFile(true)
+            }
+            else {
+                binding.useGPUForLesion.isChecked =
+                    viewModel.userSettings.imageSettings.useGPUForLesion
+            }
+        }
+    }
     private fun imageSettingUpdates() {
         binding.identifyROICheckbox.setOnCheckedChangeListener { button, checked ->
             viewModel.userSettings.imageSettings.setIdentifyROISafe(checked)
             if (button.isChecked != viewModel.userSettings.imageSettings.identifyROI) {
                 button.isChecked = viewModel.userSettings.imageSettings.identifyROI
+            }
+        }
+        binding.useGPUForLesion.setOnCheckedChangeListener { _, checked ->
+            val currentValue = viewModel.userSettings.imageSettings.useGPUForLesion
+
+            if (checked != currentValue) {
+                SettingsPendingRestartDialog(Constants.USE_GPU_TAG)
+                    .show(childFragmentManager, "SettingsPendingRestartDialog")
+            } else {
+                viewModel.userSettings.imageSettings.useGPUForLesion = checked
             }
         }
 

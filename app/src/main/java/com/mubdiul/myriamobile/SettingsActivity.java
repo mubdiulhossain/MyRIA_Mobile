@@ -118,18 +118,17 @@ public class SettingsActivity extends AppCompatActivity {
             );
         });
 
-        // Add the callback
         OnBackPressedCallback callback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 setEnabled(false); // disable to prevent double press
-                viewModel.saveSettingsToFile();
+                viewModel.saveSettingsToFile(false);
             }
         };
         getOnBackPressedDispatcher().addCallback(this, callback);
         // Toolbar navigation click
         settingsActivityBinding.toolbar.setNavigationOnClickListener(v -> {
-            v.setEnabled(false); // disable toolbar button to prevent double press
+            v.setEnabled(false);
             getOnBackPressedDispatcher().onBackPressed();
         });
         // Observe result from ViewModel

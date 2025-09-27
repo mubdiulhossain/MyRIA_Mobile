@@ -27,6 +27,7 @@
     <string name="roi_checkbox_text">"Identify Region of Interest"</string>
     <string name="identify_region_of_interest">Identify Region of Interest</string>
     <string name="optic_disc_dl_assist">Optic Disc DL Assist</string>
+    <string name="use_resnet_gpu">Use GPU for Lesion Detection</string>
     <string name="resize_image">Image Quality</string>
     <string name="loading">Loading…</string>
     <string name="permission_required_error">Permission required to use this application</string>
@@ -40,5 +41,6 @@
     <string name="list_errors">"• %1$s"</string>
     <!-- TODO: Remove or change this placeholder text -->
     <string name="hello_blank_fragment">Hello blank fragment</string>
+    <string name="ui_settings">UI Settings</string>
 
 </resources>

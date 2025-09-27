@@ -24,8 +24,7 @@ import java.util.concurrent.TimeUnit
 
 // Corrected class definition
 class FundusClassificationLite(
-    private val appContext: Context, // Renamed and explicitly noted as application context
-    val useNNAPI: Boolean,
+    private val appContext: Context, // Should be an application context
 ) {
     private val TAG = "FundusClassificationLite"
     private val fundusClassificationExecutor = Executors.newSingleThreadExecutor()
@@ -43,11 +42,11 @@ class FundusClassificationLite(
         DataType.UINT8
     )
 
-    suspend fun loadModel() : Boolean
+    suspend fun loadModel(useNNAPI: Boolean) : Boolean
     = withContext(classificationDispatcher) {
         try {
             val modelBuffer = loadModelFile()
-            val options = setupInterpreterOptions()
+            val options = setupInterpreterOptions(useNNAPI)
             interpreter = Interpreter(modelBuffer, options)
 
             modelBuffer.rewind()
@@ -75,7 +74,7 @@ class FundusClassificationLite(
         }
     }
 
-    private fun setupInterpreterOptions(): Interpreter.Options {
+    private fun setupInterpreterOptions(useNNAPI: Boolean): Interpreter.Options {
         closeModel()
         val options = Interpreter.Options()
 

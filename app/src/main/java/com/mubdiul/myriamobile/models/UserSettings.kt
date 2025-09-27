@@ -115,6 +115,8 @@ data class ImageSettings(
     var resizeFactor: Double = 1.0, // no resize, scale 0.0-1.0
     var doFundusClassification: Boolean = true,
     var identifyROI: Boolean = true,
+    var useGPUForLesion : Boolean = false,
+    var useNNAPIForClassification : Boolean = true,
     var autoCaptureFundusImage: Boolean = false
 ) {
     init {
@@ -146,11 +148,6 @@ data class UISettings(
     var autoHideErrorList: Boolean      = false,
     var autoHideCompleteStatus: Boolean = true,
     var vibration: Boolean = true
-)
-
-
-data class ModelSettings(
-    var useGPU: Boolean = false,
 )
 
 data class ImageDirectories(

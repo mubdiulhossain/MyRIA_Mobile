@@ -99,9 +99,7 @@ class ImageProcessingService() : Service() {
     private var currentState: ImageProcessingState? = null
 
    // ------------------- User Settings -------------------
-
-    private var currentMaskColors : LinkedHashMap<String, Int> =
-        LinkedHashMap(UserSettings.maskColorSettings)
+    private lateinit var currentMaskColors : LinkedHashMap<String, Int>
     //private var uiSettings = UserSettings.uiSettings.copy()
 
     inner class LocalBinder : Binder() {
@@ -116,11 +114,8 @@ class ImageProcessingService() : Service() {
         Log.i(TAG, "Service created")
         repositoryFile = FileHandlingRepository.getInstance(applicationContext)
         repositoryPython = PythonRepository(applicationContext)
-        lesionDetectionLite = LesionDetectionLite(applicationContext, true)
-        fundusClassificationLite = FundusClassificationLite(
-            applicationContext,
-            true
-        )
+        lesionDetectionLite = LesionDetectionLite(applicationContext)
+        fundusClassificationLite = FundusClassificationLite(applicationContext)
         imageProcessUtil = FundusProcessingAndroid
 
         notificationManager = MRIANotificationManager(applicationContext)
@@ -190,11 +185,11 @@ class ImageProcessingService() : Service() {
             if (!initSettings()) {
                 throw IllegalStateException("Failed to init settings, missing permissions?")
             }
+            currentMaskColors = LinkedHashMap(UserSettings.maskColorSettings)
 
             val isPythonSuccess = repositoryPython.initAndroidPythonHandler()
             if (!isPythonSuccess) {
                 issueList.add("Failed to init Python")
-                //throw IllegalStateException()
             }
 
             stepProcess++
@@ -204,10 +199,11 @@ class ImageProcessingService() : Service() {
                 totalProcesses
             )
 
-            val isResUNetSuccess = lesionDetectionLite.loadModel()
+            val isResUNetSuccess = lesionDetectionLite.loadModel(
+                UserSettings.imageSettings.useGPUForLesion
+            )
             if (!isResUNetSuccess) {
                 issueList.add("Res50UNet failed to load")
-                //throw IllegalStateException("Res50UNet failed to load")
             }
 
             stepProcess++
@@ -218,7 +214,9 @@ class ImageProcessingService() : Service() {
                 totalProcesses
             )
 
-            val isFundusClassSuccess = fundusClassificationLite.loadModel()
+            val isFundusClassSuccess = fundusClassificationLite.loadModel(
+                UserSettings.imageSettings.useNNAPIForClassification
+            )
             if (!isFundusClassSuccess) {
                 issueList.add("Fundus Classifier failed to load")
                 //throw IllegalStateException("Fundus Classifier failed to load")
