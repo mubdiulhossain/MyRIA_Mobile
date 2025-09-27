@@ -18,6 +18,7 @@ import androidx.lifecycle.ViewModelProvider;
 import com.mubdiul.myriamobile.databinding.ActivityMainBinding;
 import com.mubdiul.myriamobile.models.UserSettings;
 import com.mubdiul.myriamobile.repository.ServiceRepository;
+import com.mubdiul.myriamobile.utility.Constants;
 import com.mubdiul.myriamobile.utility.ExitConfirmationDialogFragment;
 import com.mubdiul.myriamobile.utility.ProcessingState;
 import com.mubdiul.myriamobile.view_models.MainViewModel;
@@ -56,36 +57,47 @@ public class MainActivity extends
     }
 
     private void checkPermissionsAndInit() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            init();
-            return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            if (checkCallingOrSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED ||
+                    checkCallingOrSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(
+                        this,
+                        permissions(),
+                        WRITE_PERMISSION
+                );
+
+                progressIssue(getString(R.string.permission_required_error));
+                return;
+            }
         }
-
-        if (checkCallingOrSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED ||
-                checkCallingOrSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-
-            ActivityCompat.requestPermissions(
-                    this,
-                    permissions(),
-                    WRITE_PERMISSION
-            );
-
-            progressIssue(getString(R.string.permission_required_error));
-        } else {
-            init();
+        requestNotificationPermissionOrInit();
+    }
+    private void requestNotificationPermissionOrInit() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkCallingOrSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(
+                        this,
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                        Constants.NOTIFICATION_ID
+                );
+                return;
+            }
         }
+        init();
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
         if (requestCode == WRITE_PERMISSION) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                init();
+                requestNotificationPermissionOrInit();
             } else {
                 progressIssue(getString(R.string.permission_required_error));
-                finish();
             }
+        } else if (requestCode == Constants.NOTIFICATION_ID) {
+            init();
         }
     }
 
