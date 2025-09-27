@@ -1,5 +1,6 @@
 package com.mubdiul.myriamobile.services
 
+import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Intent
 import android.graphics.Bitmap
@@ -960,6 +961,8 @@ class ImageProcessingService() : Service() {
         }
         return processReturns.issues
     }
+
+    @SuppressLint("MissingPermission")
     private fun updateProgressStatus(
         mainProcessText: String,
         subProcessText: String,
@@ -981,12 +984,17 @@ class ImageProcessingService() : Service() {
 
         _processingState.postValue(currentProgress)
     }
+
+    @SuppressLint("MissingPermission")
     private fun postCompleteStatus(message: String) {
 
         val completeStatus = ProcessingState.CompletedProgress(message)
+
         notificationManager.updateNotification(completeStatus)
         _processingState.postValue(completeStatus)
     }
+
+    @SuppressLint("MissingPermission")
     private fun postIssueStatus(issueList: MutableList<String>) {
 
         val issuesStatus = ProcessingState.Issues(issueList)

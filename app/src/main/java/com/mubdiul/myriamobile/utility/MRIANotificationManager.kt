@@ -54,7 +54,7 @@ class MRIANotificationManager(private val context: Context) {
 
     // ------------------- Permission Check -------------------
 
-    private fun hasNotificationPermission(): Boolean {
+    fun hasNotificationPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 context,
