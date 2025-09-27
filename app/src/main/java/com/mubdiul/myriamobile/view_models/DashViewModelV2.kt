@@ -4,27 +4,28 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
 import com.mubdiul.myriamobile.models.UserSettings
 import com.mubdiul.myriamobile.repository.ServiceRepository
-import com.mubdiul.myriamobile.services.ImageProcessingService
 import com.mubdiul.myriamobile.utility.ProcessingState
 import com.mubdiul.myriamobile.utility.ProcessingTask
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import kotlin.String
 
 class DashViewModelV2(
     private val serviceRepository: ServiceRepository
 ) : ViewModel() {
 
     private val TAG = "DashViewModel"
+
+    var userSettings = UserSettings
+
+    val isServiceReady: LiveData<Boolean> = ServiceRepository.isServiceReady
 
     val originalImageLiveData: LiveData<ImageData?>
         get() = serviceRepository.originalImageLiveData
@@ -47,18 +48,15 @@ class DashViewModelV2(
     private var isRBVChecked = false
     private var isODChecked = false
     private var isDRChecked = false
-
     private var hasInitialized = false
-    init {
-        serviceRepository.isServiceReady.observeForever { isReady ->
-            if (isReady && !hasInitialized) {
-                serviceRepository.dashActivityObservers()
-                Log.i("MainViewModel", "Service is ready, starting module initialization.")
-                hasInitialized = true
-            }
+
+    fun listenToService() {
+        if (isServiceReady.value == true && !hasInitialized) {
+            //serviceRepository.dashActivityObservers()
+            Log.i(TAG, "Service is ready, starting module initialization.")
+            hasInitialized = true
         }
     }
-
 
     // ------------------- Module toggles -------------------
     fun updateRBVChecked(isChecked: Boolean) {

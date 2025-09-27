@@ -7,6 +7,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
@@ -17,11 +18,13 @@ import androidx.lifecycle.ViewModelProvider;
 import com.mubdiul.myriamobile.databinding.ActivityMainBinding;
 import com.mubdiul.myriamobile.models.UserSettings;
 import com.mubdiul.myriamobile.repository.ServiceRepository;
+import com.mubdiul.myriamobile.utility.ExitConfirmationDialogFragment;
 import com.mubdiul.myriamobile.utility.ProcessingState;
 import com.mubdiul.myriamobile.view_models.MainViewModel;
 import com.mubdiul.myriamobile.view_models.MainViewModelFactory;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends
+        AppCompatActivity implements ExitConfirmationDialogFragment.ExitConfirmationListener {
 
     private static final int WRITE_PERMISSION = 101;
     private ActivityMainBinding activityMainBinding;
@@ -34,8 +37,22 @@ public class MainActivity extends AppCompatActivity {
         activityMainBinding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(activityMainBinding.getRoot());
         activityMainBinding.loadingTextInfo.setText(R.string.checking_permission);
-
+        
         checkPermissionsAndInit();
+        getOnBackPressedDispatcher().addCallback(this, onBackPressedCallback);
+    }
+    private final OnBackPressedCallback onBackPressedCallback
+            = new OnBackPressedCallback(true) {
+        @Override
+        public void handleOnBackPressed() {
+            new ExitConfirmationDialogFragment()
+                    .show(getSupportFragmentManager(), "ExitConfirmationDialogFragment");
+        }
+    };
+    @Override
+    public void onExitConfirmed() {
+        ServiceRepository.INSTANCE.stopAndUnbindService(this.getApplicationContext());
+        finishAffinity();
     }
 
     private void checkPermissionsAndInit() {
@@ -80,13 +97,20 @@ public class MainActivity extends AppCompatActivity {
                 String.format(getString(R.string.progress_percentage), 0f)
         );
         ServiceRepository serviceRepository = ServiceRepository.INSTANCE;
+        serviceRepository.bindService(this.getApplicationContext());
 
         mainViewModel = new ViewModelProvider(
                 this,
                 new MainViewModelFactory(serviceRepository)
         ).get(MainViewModel.class);
 
-        attachObservers();
+        mainViewModel.isServiceReady().observe(this, isReady -> {
+            if (isReady) {
+                attachObservers();
+
+                mainViewModel.loadModules();
+            }
+        });
     }
 
     public void attachObservers() {
@@ -126,9 +150,6 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        /*if (serviceConnection.isBound()) {
-            unbindService(serviceConnection);
-        }*/
     }
 
     public static String[] storage_permissions = {

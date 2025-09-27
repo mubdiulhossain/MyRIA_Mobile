@@ -1,11 +1,12 @@
 package com.mubdiul.myriamobile.models
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
-import android.util.Half
 import android.util.Log
-import com.mubdiul.myriamobile.utility.FundusProcessingAndroid
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
@@ -19,17 +20,24 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
-class LesionDetectionLite private constructor(
+class LesionDetectionLite(
     private val appContext: Context,
-    private val useGPU: Boolean,
+    private val useGPU: Boolean
 ) {
     private val TAG = "LesionDetectionLite"
+
+    private val inferenceExecutor = Executors.newSingleThreadExecutor()
+    private val inferenceDispatcher = inferenceExecutor.asCoroutineDispatcher()
+    private val initializationMutex = Mutex()
+
+    var isModelInitialized: Boolean = false
+
     private val height = 640
     private val width = 640
     private val numClass = 6
-
-
     private var interpreter: Interpreter? = null
     private var isModelBusy = false
     private var gpuDelegate: GpuDelegate? = null
@@ -39,30 +47,49 @@ class LesionDetectionLite private constructor(
     private val inputSize = 1 * height * width * 3      // 1×H×W×3
     private val outputSize = 1 * height * width * numClass     // 1×H×W×6
 
-    // FP16 input → 2 bytes per element
     private val inputBuffer: ByteBuffer = ByteBuffer.allocateDirect(inputSize * 4)
-        .order(ByteOrder.nativeOrder())
+        .order(ByteOrder.nativeOrder()) //still needs to be 4 bytes (float32)
 
-    // FP16 output → 2 bytes per element
     private val outputBuffer: ByteBuffer = ByteBuffer.allocateDirect(outputSize * 4)
         .order(ByteOrder.nativeOrder())
 
-    fun load() : Boolean {
+    suspend fun loadModel() : Boolean
+    = withContext(inferenceDispatcher){
         try {
             Log.i(TAG, "Initializing Resnet50UNet...")
-            val modelBuffer = loadModelFile()
+            val modelBuffer = loadModelFile(appContext)
             val options = setupInterpreterOptions()
             interpreter = Interpreter(modelBuffer, options)
+            modelBuffer.rewind()
+            Log.i(TAG, "Resnet50UNet initialized.")
+            isModelInitialized = true
         }
-        catch (e: Exception) {
-            Log.i(TAG, "load: Resnet50UNet $e")
-            return false
+        catch (e : Exception) {
+            Log.e(TAG, "loadModel: ", e)
+            isModelInitialized = false
         }
-        return true
+        return@withContext isModelInitialized
     }
+    private fun loadModelFile(appContext: Context): ByteBuffer {
+        return appContext.assets.openFd(
+            "res50UNet_loss_tflite.tflite"
+        ).use { fileDescriptor->
+            FileInputStream(fileDescriptor.fileDescriptor).channel.use { fileChannel ->
+                val buffer = fileChannel.map(
+                    FileChannel.MapMode.READ_ONLY,
+                    fileDescriptor.startOffset,
+                    fileDescriptor.declaredLength
+                )
+                buffer.order(ByteOrder.nativeOrder())
+                buffer
+            }
+        }
 
-
+    }
     private fun setupInterpreterOptions(): Interpreter.Options {
+
+        closeModel()
+
         val options = Interpreter.Options()
 
         if (useGPU) {
@@ -101,19 +128,6 @@ class LesionDetectionLite private constructor(
         return options
     }
 
-    private fun loadModelFile(): ByteBuffer {
-        val afd = appContext.assets.openFd("res50UNet_loss_tflite.tflite")
-        FileInputStream(afd.fileDescriptor).channel.use { fileChannel ->
-            val buffer = fileChannel.map(
-                FileChannel.MapMode.READ_ONLY,
-                afd.startOffset,
-                afd.declaredLength
-            )
-            buffer.order(ByteOrder.nativeOrder())
-            return buffer
-        }
-    }
-
     /**
      * Preprocesses a fundus image for a TFLite model.
      *
@@ -121,162 +135,175 @@ class LesionDetectionLite private constructor(
      * @param targetSize The desired output size (width and height).
      * @return A ByteBuffer containing the preprocessed image data as float16.
      */
-    @SuppressLint("HalfFloat")
-    fun preprocessToFloat16(fundusImage: Mat): Boolean {
-        val resizedImage = Mat()
-        val float32Image = Mat()
+    //@SuppressLint("HalfFloat")
+    suspend fun preProcess(fundusImage: Mat)
+    = initializationMutex.withLock {
+        withContext(inferenceDispatcher) {
+            val resizedImage = Mat()
+            val float32Image = Mat()
 
-        try {
-            val targetSize = Size(width.toDouble(), height.toDouble())
-            Imgproc.resize(
-                fundusImage,
-                resizedImage,
-                targetSize,
-                0.0, 0.0,
-                Imgproc.INTER_LINEAR
-            )
-            resizedImage.convertTo(float32Image, CvType.CV_32F, 1.0 / 255.0)
+            try {
+                if (!isModelInitialized) {
+                    throw IllegalStateException("Model is not initialized")
+                }
 
-            val float32Array = FloatArray(
-                float32Image.total().toInt() * float32Image.channels()
-            )
-            float32Image.get(0, 0, float32Array)
+                Imgproc.resize(
+                    fundusImage,
+                    resizedImage,
+                    Size(width.toDouble(), height.toDouble()),
+                    0.0, 0.0,
+                    Imgproc.INTER_LINEAR
+                )
+                resizedImage.convertTo(float32Image, CvType.CV_32F, 1.0 / 255.0)
 
-            inputBuffer.rewind()
-            inputBuffer.asFloatBuffer().put(float32Array)
+                val float32Array = FloatArray(
+                    float32Image.total().toInt() * float32Image.channels()
+                )
+                float32Image.get(0, 0, float32Array)
 
-            return true
-        } catch (e: Exception) {
-            Log.e(TAG, "preprocessForTfliteToFloat: ", e)
-            return false
-        } finally {
-            // Release the native memory for the Mats
-            resizedImage.release()
-            float32Image.release()
-            // fundusImage is an input parameter and should not be released here
+                inputBuffer.rewind()
+                inputBuffer.asFloatBuffer().put(float32Array)
+            }
+            catch (e: Exception) {
+                Log.e(TAG, "Preprocess Failed: $e")
+                throw e
+            }
+            finally {
+                // Release the native memory for the Mats
+                resizedImage.release()
+                float32Image.release()
+            }
+            return@withContext
         }
     }
 
-    fun predict(): Boolean {
-        try {
-            if (isModelBusy) {
-                throw IllegalStateException("Model is busy")
-            }
-            if (interpreter == null) {
-                throw IllegalStateException("Model is not loaded")
-            }
-            isModelBusy = true
-            outputBuffer.rewind() // Rewind the output buffer for a fresh prediction.
+    suspend fun predict() = initializationMutex.withLock {
+        withContext(inferenceDispatcher) {
             try {
-                // Pass the pre-filled inputBuffer directly to the interpreter.
+                if (!isModelInitialized) {
+                    throw IllegalStateException("Model is not initialized")
+                }
+                if (isModelBusy) {
+                    throw IllegalStateException("Model is busy")
+                }
+                isModelBusy = true
+                outputBuffer.rewind() // Rewind the output buffer for a fresh prediction.
                 interpreter?.run(inputBuffer, outputBuffer)
-            } catch (e: Exception) {
-                Log.e(TAG, "TFLite inference failed", e)
-                return false
-            } finally {
-                /*// Return the output buffer directly. The caller can then process it.
-                val flatOutput = FloatArray(outputBuffer.capacity() / 4)
-                outputBuffer.rewind()
-                outputBuffer.asFloatBuffer().get(flatOutput)*/
+                    ?: throw IllegalStateException("Model is not loaded")
+            }
+            catch (e: Exception) {
+                Log.e(TAG, "Lesion Predict Failed: $e")
+                throw e
+            }
+            finally {
+                inputBuffer.rewind()
                 isModelBusy = false
             }
-            return true
-        } catch (e: Exception) {
-            Log.e(TAG, "Lesion Predict Failed: $e")
-            return false
         }
     }
 
-    fun postProcessOutput(
+    suspend fun postProcessOutput(
         lesionKeys: List<String>,
         originalWidth: Int,
         originalHeight: Int
-    ): LinkedHashMap<String, Mat> {
-        val lesionMasks = LinkedHashMap<String, Mat>()
-        val tempMats = mutableListOf<Mat>() // track all mats to release
+    ): LinkedHashMap<String, Mat>
+    = initializationMutex.withLock {
+        withContext(inferenceDispatcher) {
+            val lesionMasks = LinkedHashMap<String, Mat>()
+            val tempMats = mutableListOf<Mat>() // track all mats to release
 
+            try {
+                outputBuffer.rewind()
+                val floatBuffer = outputBuffer.asFloatBuffer()
+
+                val totalElements = width * height * numClass
+                val floatData = FloatArray(totalElements)
+                floatBuffer.get(floatData)
+
+                val floatMat = Mat(height, width, CvType.CV_32FC(numClass))
+                floatMat.put(0, 0, floatData)
+                tempMats.add(floatMat)
+
+                val channels = mutableListOf<Mat>()
+                Core.split(floatMat, channels)
+                tempMats.addAll(channels)
+
+                val maxMat = channels[0].clone()
+                tempMats.add(maxMat)
+
+                for (c in 1 until numClass) {
+                    Core.max(maxMat, channels[c], maxMat)
+                }
+
+                for (c in 1 until numClass) {
+                    val mask = Mat()
+                    Core.compare(channels[c], maxMat, mask, Core.CMP_EQ)
+                    mask.convertTo(mask, CvType.CV_8UC1, 255.0)
+
+                    // Invert the mask
+                    val invertedMask = Mat()
+                    Core.bitwise_not(mask, invertedMask)
+
+                    // Resize to original image size
+                    val resizedMask = Mat()
+                    Imgproc.resize(
+                        invertedMask, resizedMask,
+                        Size(originalWidth.toDouble(), originalHeight.toDouble()),
+                        0.0, 0.0, Imgproc.INTER_NEAREST
+                    )
+
+                    lesionMasks[lesionKeys[c - 1]] = resizedMask
+                    tempMats.add(mask)
+                    tempMats.add(invertedMask)
+                }
+            } catch (e: Exception) {
+                throw e
+            } finally {
+                // Release all intermediate Mats
+                for (m in tempMats) {
+                    if (!m.empty()) m.release()
+                }
+                outputBuffer.rewind()
+            }
+            return@withContext lesionMasks
+        }
+    }
+
+   private fun closeModel() {
+        interpreter?.let {
+            nnApiDelegate?.close()
+            nnApiDelegate = null
+            gpuDelegate?.close()
+            gpuDelegate = null
+            it.close()
+        }
+        interpreter = null
+    }
+    fun closeDispatcher() {
+        if (isModelInitialized) {
+            closeModel()
+            isModelInitialized = false
+        }
+
+        inferenceExecutor.shutdown() // Disable new tasks from being submitted
         try {
-            // 1. Rewind output buffer and get FloatBuffer view
-            outputBuffer.rewind()
-            val floatBuffer = outputBuffer.asFloatBuffer()
-
-            // 2. Read data directly into a FloatArray
-            val totalElements = width * height * numClass
-            val floatData = FloatArray(totalElements)
-            floatBuffer.get(floatData)
-
-            // 3. Put into Mat [H, W, C]
-            val floatMat = Mat(height, width, CvType.CV_32FC(numClass))
-            floatMat.put(0, 0, floatData)
-            tempMats.add(floatMat)
-
-            // 4. Split channels for argmax
-            val channels = mutableListOf<Mat>()
-            Core.split(floatMat, channels)
-            tempMats.addAll(channels)
-
-            // 5. Compute max across channels
-            val maxMat = channels[0].clone()
-            tempMats.add(maxMat)
-            for (c in 1 until numClass) {
-                Core.max(maxMat, channels[c], maxMat)
+            // Wait a while for existing tasks to terminate
+            if (!inferenceExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+                inferenceExecutor.shutdownNow() // Cancel currently executing tasks
+                // Wait a while for tasks to respond to being cancelled
+                if (!inferenceExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    Log.e(TAG, "Inference executor did not terminate")
+                }
             }
-
-            // 6. Generate one-hot masks for classes 1..numClass-1
-            for (c in 1 until numClass) {
-                val mask = Mat()
-                Core.compare(channels[c], maxMat, mask, Core.CMP_EQ)
-                mask.convertTo(mask, CvType.CV_8UC1, 255.0)
-
-                // Invert the mask
-                val invertedMask = Mat()
-                Core.bitwise_not(mask, invertedMask)
-
-                // Resize to original image size
-                val resizedMask = Mat()
-                Imgproc.resize(
-                    invertedMask, resizedMask,
-                    Size(originalWidth.toDouble(), originalHeight.toDouble()),
-                    0.0, 0.0, Imgproc.INTER_NEAREST
-                )
-
-                lesionMasks[lesionKeys[c - 1]] = resizedMask
-                tempMats.add(mask)
-                tempMats.add(invertedMask)
-            }
-
-            return lesionMasks
-        } catch (e: Exception) {
-            e.printStackTrace()
-            return lesionMasks // may be empty or partially filled
-        } finally {
-            // Release all intermediate Mats
-            for (m in tempMats) {
-                if (!m.empty()) m.release()
-            }
+        } catch (ie: InterruptedException) {
+            // (Re-)Cancel if current thread also interrupted
+            inferenceExecutor.shutdownNow()
+            // Preserve interrupt status
+            Thread.currentThread().interrupt()
+            Log.w(TAG, "Inference executor shutdown interrupted", ie)
         }
+
+        Log.i(TAG, "closeDispatcher: Res50UNetRepository is closed")
     }
 
-    fun close() {
-        nnApiDelegate?.close()
-        gpuDelegate?.close()
-        interpreter?.close()
-    }
-
-    companion object {
-        @SuppressLint("StaticFieldLeak")
-        @Volatile
-        private var INSTANCE: LesionDetectionLite? = null
-
-        fun getInstance(
-            context: Context,
-            useGPU: Boolean = false
-        ): LesionDetectionLite {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: LesionDetectionLite(
-                    context.applicationContext, useGPU
-                ).also { INSTANCE = it }
-            }
-        }
-    }
 }

@@ -24,12 +24,11 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
-import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import com.mubdiul.myriamobile.databinding.FragmentCameraBinding
 import com.mubdiul.myriamobile.models.UserSettings
 import com.mubdiul.myriamobile.utility.ClassificationState
-import com.mubdiul.myriamobile.utility.YuvToRgbConverter
+import com.mubdiul.myriamobile.utility.FundusProcessingAndroid
 import com.mubdiul.myriamobile.view_models.CameraState
 import com.mubdiul.myriamobile.view_models.CameraViewModel
 import kotlinx.coroutines.launch
@@ -233,7 +232,7 @@ class CameraFragment : Fragment() {
                 .also {
                     it.setAnalyzer(cameraExecutor) { imageProxy ->
                         if (UserSettings.imageSettings.doFundusClassification) {
-                            val bitmap = YuvToRgbConverter().yuvToRgb(imageProxy)
+                            val bitmap = FundusProcessingAndroid.yuvToRgb(imageProxy)
                             viewModel.classifyCameraFundusImage(bitmap)
                         }
                         imageProxy.close()

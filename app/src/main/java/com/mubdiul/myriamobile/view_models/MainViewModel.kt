@@ -12,23 +12,22 @@ class MainViewModel(private val serviceRepository: ServiceRepository) : ViewMode
 
     private val TAG = "MainViewModel"
     private var hasInitialized = false
-
-    init {
-        serviceRepository.isServiceReady.observeForever { isReady ->
-            if (isReady && !hasInitialized) {
-                serviceRepository.mainActivityObservers()
-                serviceRepository.requestTask(ProcessingTask.LoadModules)
-                Log.i("MainViewModel", "Service is ready, starting module initialization.")
-                hasInitialized = true
-            }
-        }
-    }
+    val isServiceReady: LiveData<Boolean> = ServiceRepository.isServiceReady
 
     val processingState: LiveData<ProcessingState>
         get() = serviceRepository.processingState
 
     val darkMode: LiveData<Int>
-        get() = serviceRepository.darkMode // Assuming repository has a darkMode LiveData
+        get() = serviceRepository.darkMode
+
+    fun loadModules() {
+        if (isServiceReady.value == true  && !hasInitialized) {
+            serviceRepository.requestTask(ProcessingTask.LoadModules)
+            hasInitialized = true
+
+            Log.i(TAG, "Service is ready, starting module initialization.")
+        }
+    }
 }
 
 class MainViewModelFactory(private val repository: ServiceRepository) : ViewModelProvider.Factory {

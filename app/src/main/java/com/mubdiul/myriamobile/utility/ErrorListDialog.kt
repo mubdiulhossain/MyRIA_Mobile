@@ -11,7 +11,7 @@ class ErrorListDialog(context: Context, errors: List<String>) {
     val binding = ErrorDialogLayoutBinding.inflate(LayoutInflater.from(context))
     private val dialog = MaterialAlertDialogBuilder(context)
         .setView(binding.root)
-        .setCancelable(false)
+        .setCancelable(true)
         .create()
 
     init {

@@ -2,28 +2,24 @@ package com.mubdiul.myriamobile.view_models
 
 import android.graphics.Bitmap
 import android.net.Uri
-import android.util.Log
-import androidx.core.graphics.scale
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import com.mubdiul.myriamobile.models.UserSettings
-import com.mubdiul.myriamobile.repository.FundusClassificationRepository
+import androidx.lifecycle.ViewModelProvider
+import com.mubdiul.myriamobile.repository.ServiceRepository
 import com.mubdiul.myriamobile.utility.ClassificationState
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import org.tensorflow.lite.support.image.TensorImage
+import com.mubdiul.myriamobile.utility.Constants
+import kotlinx.coroutines.flow.StateFlow
 
-class CameraViewModel() : ViewModel() {
+class CameraViewModel(
+    private val serviceRepository: ServiceRepository
+) : ViewModel() {
     private val TAG = "CameraViewModel"
 
     // ------------------- Camera Fragment -------------------
     val cameraState = MutableLiveData<CameraState>()
-
-    private val _classificationState = MutableStateFlow<ClassificationState>(ClassificationState.NotDetected)
-    val classificationState = _classificationState.asStateFlow()
+    val classificationState: StateFlow<ClassificationState>
+        get() = serviceRepository.classificationState
 
     // ------------------- UI Flows -------------------
     private val _loadRequestFromCameraFragment = MutableLiveData<Uri>()
@@ -38,7 +34,6 @@ class CameraViewModel() : ViewModel() {
     private var frameCount = 0
     private val framesToSkip = 20
 
-
     // ------------------- Classification -------------------
     fun resetFrameCounter() {
         frameCount = 0
@@ -46,9 +41,10 @@ class CameraViewModel() : ViewModel() {
     fun classifyCameraFundusImage(
         bitmap : Bitmap,
     ) {
-        val imageSize = UserSettings.FUNDUS_CLASSIFIER_IMAGE_SIZE
+        val imageSize = Constants.FUNDUS_CLASSIFIER_IMAGE_SIZE
+        serviceRepository.classifyFundusImage(bitmap, imageSize)
 
-        viewModelScope.launch(FundusClassificationRepository.fundusClassificationExecutorDispatcher) {
+        /*viewModelScope.launch(FundusClassificationRepository.fundusClassificationExecutorDispatcher) {
             if (frameCount++ % framesToSkip != 0) {
                 return@launch
             }
@@ -60,7 +56,17 @@ class CameraViewModel() : ViewModel() {
             _classificationState.value = classificationResult
             Log.i(TAG, "processCameraFrame: prediction = $classificationResult")
             bitmap.recycle() // TODO() if image is fundus we may need this. idk
-        }
+        }*/
     }
-
+}
+class CameraViewModelFactory(
+    private val serviceRepository: ServiceRepository
+) : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(CameraViewModel::class.java)) {
+            @Suppress("UNCHECKED_CAST")
+            return CameraViewModel(serviceRepository) as T
+        }
+        throw IllegalArgumentException("Unknown ViewModel class")
+    }
 }

@@ -66,7 +66,7 @@ class FileHandlingRepository private constructor(private val context: Context) {
             true
         }
         catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "loadSettings: ", e)
             false
         }
     }

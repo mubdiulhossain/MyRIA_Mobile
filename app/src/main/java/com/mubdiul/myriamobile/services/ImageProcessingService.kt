@@ -1,7 +1,5 @@
 package com.mubdiul.myriamobile.services
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.graphics.Bitmap
@@ -9,21 +7,22 @@ import android.net.Uri
 import android.os.Binder
 import android.os.IBinder
 import android.util.Log
-import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
-import com.mubdiul.myriamobile.R
 import com.mubdiul.myriamobile.models.CanonicalImage
 import com.mubdiul.myriamobile.models.CanonicalMasks
+import com.mubdiul.myriamobile.models.FundusClassificationLite
+import com.mubdiul.myriamobile.models.LesionDetectionLite
 import com.mubdiul.myriamobile.models.UserSettings
 import com.mubdiul.myriamobile.repository.FileHandlingRepository
-import com.mubdiul.myriamobile.repository.FundusClassificationRepository
 import com.mubdiul.myriamobile.repository.PythonRepository
-import com.mubdiul.myriamobile.repository.Res50UNetRepository
 import com.mubdiul.myriamobile.utility.ClassificationState
+import com.mubdiul.myriamobile.utility.Constants
 import com.mubdiul.myriamobile.utility.FundusProcessingAndroid
 import com.mubdiul.myriamobile.utility.ImageProcessingState
 import com.mubdiul.myriamobile.utility.LoadingState
+import com.mubdiul.myriamobile.utility.MRIANotificationManager
 import com.mubdiul.myriamobile.utility.ModuleState
 import com.mubdiul.myriamobile.utility.OverLayState
 import com.mubdiul.myriamobile.utility.ProcessingState
@@ -33,21 +32,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-private const val CHANNEL_ID = "com.mubdiul.mria.image_processing_channel"
-private const val CHANNEL_NAME = "Image Processing Notifications"
-private const val CHANNEL_DESCRIPTION = "Shows notifications for ongoing image processing tasks."
 class ImageProcessingService() : Service() {
 
     private lateinit var repositoryFile: FileHandlingRepository
     private lateinit var repositoryPython: PythonRepository
-    private lateinit var res50UNetRepository: Res50UNetRepository
-    private lateinit var fundusClassificationRepository: FundusClassificationRepository
+    private lateinit var lesionDetectionLite: LesionDetectionLite
+    private lateinit var fundusClassificationLite: FundusClassificationLite
     private lateinit var imageProcessUtil: FundusProcessingAndroid
+
+    private lateinit var notificationManager: MRIANotificationManager
 
     private val TAG = "ImageProcessingService"
 
@@ -55,11 +55,11 @@ class ImageProcessingService() : Service() {
     private val heavyTaskMutex = Mutex() // for stopping load and process coroutine together
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(Dispatchers.Default + serviceJob)
+    private val serviceScopeClassifyFundus
+    = CoroutineScope(
+        Dispatchers.Main + serviceJob
+    )
     private var serviceScopeJob: Job? = null
-
-/*    // Expose stateFlow
-    private val _stateFlow = MutableStateFlow<ImageProcessingState?>(null)
-    val stateFlow: StateFlow<ImageProcessingState?> get() = _stateFlow*/
 
     // ------------------- Shared UIs-------------------
 
@@ -71,6 +71,8 @@ class ImageProcessingService() : Service() {
     private val _darkMode = MutableLiveData<Int>()
     val darkMode: LiveData<Int> = _darkMode
 
+    private var isModuleLoadCompleted = false
+
     // ------------------- DashActivity UIs-------------------
 
     private val _originalImageLiveData = MutableLiveData<ImageData?>()
@@ -81,6 +83,12 @@ class ImageProcessingService() : Service() {
 
     private val _isServiceBusy = MutableLiveData(false)
     val isServiceBusy: LiveData<Boolean> = _isServiceBusy
+
+    // ------------------- Camera Classification -------------------
+
+    private val _classificationState =
+        MutableStateFlow<ClassificationState>(ClassificationState.NotDetected)
+    val classificationState = _classificationState.asStateFlow()
 
     // ------------------- current Image and mask trace -------------------
     var canonicalImage : CanonicalImage? = null
@@ -105,35 +113,20 @@ class ImageProcessingService() : Service() {
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "Service created")
-        // Optional: show notification if in background
-
         repositoryFile = FileHandlingRepository.getInstance(applicationContext)
-        repositoryPython = PythonRepository
-        res50UNetRepository = Res50UNetRepository
-        fundusClassificationRepository = FundusClassificationRepository
+        repositoryPython = PythonRepository(applicationContext)
+        lesionDetectionLite = LesionDetectionLite(applicationContext, true)
+        fundusClassificationLite = FundusClassificationLite(
+            applicationContext,
+            true
+        )
         imageProcessUtil = FundusProcessingAndroid
 
-        createNotificationChannel()
-        startForegroundServiceNotification("Service ready")
-
-        serviceScope.launch {
-            initializeModules()
-        }
-    }
-
-    private suspend fun initializeModules() {
-        Log.i(TAG, "Initializing Python and ML models")
-        try {
-            repositoryPython.initPython(applicationContext)
-            res50UNetRepository.initModelInstance(applicationContext, true)
-            fundusClassificationRepository.initModelInstance(applicationContext)
-            Log.i(TAG, "Modules initialized")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error initializing modules", e)
-        }
+        notificationManager = MRIANotificationManager(applicationContext)
     }
 
     fun requestTask(task: ProcessingTask) {
+        notificationManager.dismissNotification()
         Log.i(TAG, "requestTask: $task")
         serviceScopeJob = serviceScope.launch {
             if (_isServiceBusy.value == true) return@launch //TODO()
@@ -141,15 +134,21 @@ class ImageProcessingService() : Service() {
                 try {
                     when (task) {
                         is ProcessingTask.LoadModules -> {
+                            notificationManager.getInitialNotification("Loading Modules")
                             _isServiceBusy.postValue(true)
                             loadProcessingModules()
+                            notificationManager.dismissNotification()
                         }
 
                         is ProcessingTask.LoadImage -> {
+                            notificationManager.getInitialNotification("Loading Image")
                             _isServiceBusy.postValue(true)
                             loadPreprocessOriginal(task.uri)
+                            notificationManager.dismissNotification()
                         }
                         is ProcessingTask.RunProcess -> {
+                            notificationManager.getInitialNotification("Image Processing")
+                            Log.i(TAG, "requestTask: $task")
                             _isServiceBusy.postValue(true)
                             runProcess(
                                 task.isRBVChecked,
@@ -161,65 +160,83 @@ class ImageProcessingService() : Service() {
                     }
                 }
                 catch (e: Exception) {
-                    _processingState.postValue(
-                        ProcessingState.Issues(
-                            listOf(
-                                e.message ?: "Unknown Error"
-                            )
-                        )
-                    )
+                    postIssueStatus(mutableListOf(
+                        e.message ?: "Unknown Error"
+                    ))
                 }
                 finally {
                     _isServiceBusy.postValue(false)
+                    serviceScopeJob?.cancel()
                 }
             }
         }
     }
 
     private suspend fun loadProcessingModules() {
-        val totalProcesses = 3
+
+        val issueList = mutableListOf<String>()
+        val totalProcesses = 4
         var stepProcess = 1
 
-        updateProgressStatus(
-            "Loading image processing modules...",
-            "",
-            stepProcess,
-            totalProcesses
-        )
+        try {
+            updateProgressStatus(
+                "Loading image processing modules...",
+                "",
+                stepProcess,
+                totalProcesses
+            )
 
-        if (!initSettings()) {
-            throw IllegalStateException("Failed to init settings, missing permissions?")
+            if (!initSettings()) {
+                throw IllegalStateException("Failed to init settings, missing permissions?")
+            }
+
+            val isPythonSuccess = repositoryPython.initAndroidPythonHandler()
+            if (!isPythonSuccess) {
+                issueList.add("Failed to init Python")
+                //throw IllegalStateException()
+            }
+
+            stepProcess++
+            updateProgressStatus(
+                "Loading DR detection model...",
+                "", stepProcess,
+                totalProcesses
+            )
+
+            val isResUNetSuccess = lesionDetectionLite.loadModel()
+            if (!isResUNetSuccess) {
+                issueList.add("Res50UNet failed to load")
+                //throw IllegalStateException("Res50UNet failed to load")
+            }
+
+            stepProcess++
+            updateProgressStatus(
+                "Loading Fundus image detection model",
+                "",
+                stepProcess,
+                totalProcesses
+            )
+
+            val isFundusClassSuccess = fundusClassificationLite.loadModel()
+            if (!isFundusClassSuccess) {
+                issueList.add("Fundus Classifier failed to load")
+                //throw IllegalStateException("Fundus Classifier failed to load")
+            }
+            if (issueList.isNotEmpty()) {
+                Log.w(TAG, "loadProcessingModules: $issueList")
+            }
+
+            postCompleteStatus("Loading complete...")
+
         }
-
-        val isPythonSuccess = repositoryPython.initAndroidPythonHandler()
-        if (!isPythonSuccess) throw IllegalStateException("Failed to init Python")
-
-        stepProcess++
-        updateProgressStatus(
-            "Loading DR detection model...",
-            "", stepProcess,
-            totalProcesses
-        )
-
-        val isResUNetSuccess = res50UNetRepository.loadModel()
-        if (!isResUNetSuccess) throw IllegalStateException("Res50UNet failed to load")
-
-        stepProcess++
-        updateProgressStatus(
-            "Loading Fundus image detection model",
-            "",
-            stepProcess,
-            totalProcesses
-        )
-
-        val isFundusClassSuccess = fundusClassificationRepository.loadModel()
-        if (!isFundusClassSuccess) throw IllegalStateException("Fundus Classifier failed to load")
-
-        _processingState.postValue(
-            ProcessingState.CompletedProgress("Loading complete...")
-        )
-
-        Log.i(TAG, "All modules initialized successfully")
+        catch (e: Exception) {
+            issueList.add(e.message ?: "Unknown Error")
+            postIssueStatus(issueList)
+        }
+        finally {
+            isModuleLoadCompleted = true
+            Log.i(TAG, "All modules initialized successfully")
+        }
     }
     private suspend fun initSettings() : Boolean {
         try {
@@ -239,9 +256,9 @@ class ImageProcessingService() : Service() {
 
             UserSettings.initImageDirs(
                 captured,
-                "$chosenImageTemp/${UserSettings.ORIGINAL_IMAGE_FILE_NAME}",
+                "$chosenImageTemp/${Constants.ORIGINAL_IMAGE_FILE_NAME}",
                 maskFolder,
-                "$overlay/${UserSettings.OVERLAY_IMAGE_FILE_NAME}",
+                "$overlay/${Constants.OVERLAY_IMAGE_FILE_NAME}",
                 settings
             )
 
@@ -340,7 +357,7 @@ class ImageProcessingService() : Service() {
 
     private suspend fun updateState( //State Machine
         newState: ImageProcessingState
-    ) = withContext(Dispatchers.Default){
+    ) {
 
         val issues = mutableListOf<String>()
 
@@ -438,25 +455,17 @@ class ImageProcessingService() : Service() {
             issues.addAll(processIssues)
 
             if (issues.isEmpty()) {
-                withContext(Dispatchers.Main) {
-                    _processingState.value = ProcessingState.CompletedProgress(
-                        "Task Completed!"
-                    )
-                }
+                postCompleteStatus("Task Completed!")
             }
             else {
                 Log.e(TAG, "updateState: $issues")
-                withContext(Dispatchers.Main) {
-                    _processingState.value = ProcessingState.Issues(processReturns.issues)
-                }
+                postIssueStatus(issues)
             }
             currentState = processReturns.updatingState
         }
         catch (e: Exception){
             issues.add(e.message ?: "Unknown Error")
-            withContext(Dispatchers.Main) {
-                _processingState.value = ProcessingState.Issues(issues)
-            }
+            postIssueStatus(issues)
         }
     }
     // ------------------- Module implementations -------------------
@@ -526,10 +535,10 @@ class ImageProcessingService() : Service() {
 
         canonicalImage?.let { image ->
             val classificationResult =
-                FundusClassificationRepository.getFundusClassPrediction(
+                fundusClassificationLite.predict(
                     image.toByteBufferUInt8(
-                        UserSettings.FUNDUS_CLASSIFIER_IMAGE_SIZE,
-                        UserSettings.FUNDUS_CLASSIFIER_IMAGE_SIZE
+                        Constants.FUNDUS_CLASSIFIER_IMAGE_SIZE,
+                        Constants.FUNDUS_CLASSIFIER_IMAGE_SIZE
                     )
                 )
             isFundus = classificationResult == ClassificationState.Fundus ||
@@ -548,7 +557,7 @@ class ImageProcessingService() : Service() {
         return subModuleReturns to isFundus
     }
 
-    private suspend fun roiSubModule(
+    private fun roiSubModule(
         isFundus : Boolean,
         subModuleReturns: ProcessReturns
     ) : Pair<ProcessReturns, Boolean>{
@@ -581,7 +590,7 @@ class ImageProcessingService() : Service() {
         return subModuleReturns to true
     }
 
-    private suspend fun resizeSubModule(
+    private fun resizeSubModule(
         subModuleReturns: ProcessReturns
     ) : Pair<ProcessReturns, Boolean> {
 
@@ -599,7 +608,7 @@ class ImageProcessingService() : Service() {
             subModuleReturns.totalProcesses
         )
         canonicalImage?.resizeCanonicalMat(
-            UserSettings.MAX_ORIGINAL_IMAGE_SIZE,
+            Constants.MAX_ORIGINAL_IMAGE_SIZE,
             UserSettings.imageSettings.resizeFactor
         ) ?: throw IllegalStateException("Failed to resize. Image not loaded.")
 
@@ -614,7 +623,7 @@ class ImageProcessingService() : Service() {
         return subModuleReturns to true
     }
 
-    private suspend fun cacheLoadedImageSubModule(
+    private fun cacheLoadedImageSubModule(
         hasImageLoadedOrChanged : Boolean,
         subModuleReturns : ProcessReturns
     ) : ProcessReturns{
@@ -842,13 +851,11 @@ class ImageProcessingService() : Service() {
                 val originalHeight = canonicalImage?.getHeight()
                     ?: throw IllegalStateException("Height not found, Image not loaded")
 
-                val isPPSuccess = canonicalImage?.getMat()?.let { originalMat ->
-                    res50UNetRepository.preprocess(
+                canonicalImage?.getMat()?.let { originalMat ->
+                    lesionDetectionLite.preProcess(
                         originalMat
                     )
                 } ?: throw IllegalStateException("Image not loaded")
-
-                if (!isPPSuccess) throw IllegalStateException("Preprocessing failed")
 
                 processReturns.stepProcess++
                 updateProgressStatus(
@@ -857,8 +864,7 @@ class ImageProcessingService() : Service() {
                     processReturns.stepProcess,
                     processReturns.totalProcesses
                 )
-                val isInferenceSuccess = res50UNetRepository.inference()
-                if (!isInferenceSuccess) throw IllegalStateException("Inference failed")
+                lesionDetectionLite.predict()
 
                 processReturns.stepProcess++
                 updateProgressStatus(
@@ -869,12 +875,14 @@ class ImageProcessingService() : Service() {
                 )
 
                 val mapOfLesionMats =
-                    res50UNetRepository.postProcess(
+                    lesionDetectionLite.postProcessOutput(
                         lesionKeys,
                         originalWidth,
                         originalHeight
-                    ) ?: throw IllegalStateException("Post Processing Failed")
-
+                    )
+                if (mapOfLesionMats.isEmpty()) {
+                    throw IllegalStateException("Post Processing failed")
+                }
                 canonicalMasks.addByMatMasks(mapOfLesionMats)
 
                 for (key in mapOfLesionMats.keys) {
@@ -952,47 +960,48 @@ class ImageProcessingService() : Service() {
         }
         return processReturns.issues
     }
-    private suspend fun updateProgressStatus(
+    private fun updateProgressStatus(
         mainProcessText: String,
         subProcessText: String,
         currentProcess: Int,
         totalProcess: Int
-    ) = withContext(Dispatchers.Main) {
+    ) {
         val percentage = (currentProcess.toFloat()/totalProcess)*100
 
         Log.i(TAG, "updateProgressStatus: $percentage, $currentProcess, $totalProcess")
 
-        _processingState.value  = ProcessingState.CurrentProgress(
-            mainProcessText,
-            subProcessText,
-            percentage,
-            false
+        val currentProgress = ProcessingState.CurrentProgress(
+        mainProcessText,
+        subProcessText,
+        percentage,
+        false
         )
+
+        notificationManager.updateNotification(currentProgress)
+
+        _processingState.postValue(currentProgress)
+    }
+    private fun postCompleteStatus(message: String) {
+
+        val completeStatus = ProcessingState.CompletedProgress(message)
+        notificationManager.updateNotification(completeStatus)
+        _processingState.postValue(completeStatus)
+    }
+    private fun postIssueStatus(issueList: MutableList<String>) {
+
+        val issuesStatus = ProcessingState.Issues(issueList)
+        notificationManager.updateNotification(issuesStatus)
+        _processingState.postValue(issuesStatus)
     }
 
-    /** Notification stuff **/
-    private fun createNotificationChannel() {
-        val serviceChannel = NotificationChannel(
-            CHANNEL_ID,
-            CHANNEL_NAME,
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = CHANNEL_DESCRIPTION
+    fun classifySingleImage(bitmap: Bitmap, imageSize: Int) {
+        serviceScopeClassifyFundus.launch {
+            _classificationState.value =
+                fundusClassificationLite.predictFromBitmap(bitmap, imageSize)
         }
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(serviceChannel)
     }
 
-    fun startForegroundServiceNotification(content: String) {
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_myria_mobile) // Use a valid icon resource
-            .setContentTitle("Image Processing")
-            .setContentText(content)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
 
-        startForeground(1, notification)
-    }
 
     // ------------------- Build fresh state -------------------
     private fun buildFreshState(uri: Uri): ImageProcessingState {
@@ -1022,9 +1031,16 @@ class ImageProcessingService() : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        NotificationManagerCompat.from(this).cancel(Constants.NOTIFICATION_ID)
+
+        isModuleLoadCompleted = false
+
         serviceJob.cancel()
         repositoryPython.closeDispatcher()
-        res50UNetRepository.closeDispatcher()
-        fundusClassificationRepository.closeDispatchers()
+        lesionDetectionLite.closeDispatcher()
+        fundusClassificationLite.closeDispatchers()
+
+        Log.i(TAG, "ImageProcessingService: onDestroy: modules are closed")
     }
 }

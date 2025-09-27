@@ -7,16 +7,12 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import org.opencv.core.Mat
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-object PythonRepository {
+class PythonRepository (appContext: Context) {
 
-    private const val TAG = "PythonRepository"
+    private val TAG = "PythonRepository"
     private var _pyInstance: Python? = null
     private var androidPythonHandler: PyObject? = null
 
@@ -24,27 +20,15 @@ object PythonRepository {
     private val pythonDispatcher = pythonExecutor.asCoroutineDispatcher()
 
     init {
-        Log.i(TAG, "PythonRepository object created: ${hashCode()}")
+        if (!Python.isStarted()) {
+            Python.start(AndroidPlatform(appContext.applicationContext))
+        }
+        if (_pyInstance == null) {
+            _pyInstance = Python.getInstance()
+        }
     }
 
-    fun initPython(appContext: Context) : Boolean{
-        try {
-            if (!Python.isStarted()) {
-                Python.start(AndroidPlatform(appContext.applicationContext))
-            }
-            if (_pyInstance == null) {
-                _pyInstance = Python.getInstance()
-            }
-        }
-        catch (e: Exception) {
-            Log.i(TAG, "initPython: $e")
-            return false
-        }
-        return true
-    }
-
-    val pyInstance: Python
-
+    private val pyInstance: Python
         get() = _pyInstance ?: throw IllegalStateException("Python not initialized")
 
     suspend fun initAndroidPythonHandler() : Boolean = withContext(pythonDispatcher){
@@ -59,41 +43,6 @@ object PythonRepository {
             false
         }
     }
-
-    suspend fun setFundus(path: String) : Boolean
-    = withContext(pythonDispatcher) {
-        val pyMain = androidPythonHandler
-        
-        if(pyMain==null) return@withContext false
-
-        return@withContext pyMain.callAttr(
-            "setFundus",
-            path
-        ).toJava(Boolean::class.java)
-    }
-
-    suspend fun resizeImage(resizeFactor: Double) : Boolean
-    = withContext(pythonDispatcher) {
-
-        val pyMain = androidPythonHandler
-
-        if(pyMain==null) return@withContext false
-        return@withContext pyMain.callAttr(
-            "resize_image",
-            resizeFactor
-        ).toJava(Boolean::class.java)
-    }
-    suspend fun identifyROI() : Boolean
-    = withContext(pythonDispatcher) {
-
-        val pyMain = androidPythonHandler
-
-        if(pyMain==null) return@withContext false
-        return@withContext pyMain.callAttr(
-            "identify_roi"
-        ).toJava(Boolean::class.java)
-    }
-
     suspend fun applyRBV(
         rbvKeys : List<String>,
         fundusByteArray: ByteArray,
@@ -166,11 +115,21 @@ object PythonRepository {
         }
     }
 
-    // Call this when ViewModel is cleared TODO()
     fun closeDispatcher() {
-
+        Log.d(TAG, "Shutting down Python executor.")
         pythonExecutor.shutdown()
-        pythonExecutor.awaitTermination(5, TimeUnit.SECONDS)  // wait for current task (just in case)
-
+        try {
+            if (!pythonExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+                pythonExecutor.shutdownNow()
+                if (!pythonExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    Log.e(TAG, "Python executor did not terminate.")
+                }
+            }
+        } catch (ie: InterruptedException) {
+            pythonExecutor.shutdownNow()
+            Thread.currentThread().interrupt()
+            Log.w(TAG, "Python executor shutdown interrupted.", ie)
+        }
+        Log.i(TAG, "PythonRepository closed.")
     }
 }

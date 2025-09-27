@@ -9,30 +9,33 @@ import androidx.lifecycle.MutableLiveData
 import com.mubdiul.myriamobile.services.ImageProcessingService
 import com.mubdiul.myriamobile.services.ImageProcessingServiceConnection
 import com.mubdiul.myriamobile.services.ServiceConnectionCallback
+import com.mubdiul.myriamobile.utility.ClassificationState
 import com.mubdiul.myriamobile.utility.ProcessingState
 import com.mubdiul.myriamobile.utility.ProcessingTask
 import com.mubdiul.myriamobile.view_models.ImageData
+import kotlinx.coroutines.flow.StateFlow
 
 object ServiceRepository {
     private const val TAG = "ServiceRepository"
     private var serviceConnection: ImageProcessingServiceConnection? = null
     private var imageProcessingService: ImageProcessingService? = null
 
-    private val _isServiceReady = MutableLiveData<Boolean>()
+    private val _isServiceReady = MutableLiveData(false)
     val isServiceReady: LiveData<Boolean> get() = _isServiceReady
 
-    private val _processingState = MutableLiveData<ProcessingState>()
-    private val _originalImageLiveData = MutableLiveData<ImageData?>()
-    private val _processedImageLiveData = MutableLiveData<Bitmap?>()
-    private val _isAnyTaskRunning = MutableLiveData<Boolean>()
-    private val _darkMode = MutableLiveData<Int>()
-
-    val processingState: LiveData<ProcessingState> get() = _processingState
-    val originalImageLiveData: LiveData<ImageData?> get() = _originalImageLiveData
-    val processedImageLiveData: LiveData<Bitmap?> get() = _processedImageLiveData
-    val isAnyTaskRunning: LiveData<Boolean> get() = _isAnyTaskRunning
-    val darkMode: LiveData<Int> get() = _darkMode
-
+    // Public properties to be assigned directly from the service
+    lateinit var processingState: LiveData<ProcessingState>
+        private set
+    lateinit var originalImageLiveData: LiveData<ImageData?>
+        private set
+    lateinit var processedImageLiveData: LiveData<Bitmap?>
+        private set
+    lateinit var isAnyTaskRunning: LiveData<Boolean>
+        private set
+    lateinit var darkMode: LiveData<Int>
+        private set
+    lateinit var classificationState: StateFlow<ClassificationState>
+        private set
 
     init {
         Log.i(TAG, "ServiceRepository instance created, Hashcode: ${hashCode()}")
@@ -46,14 +49,16 @@ object ServiceRepository {
                         imageProcessingService = service
                         Log.i(TAG, "onServiceConnected: true")
 
-                        _isServiceReady.postValue(true)
+                        // Directly assign the service's LiveData and StateFlow to the repository's properties.
+                        // This eliminates the need for redundant observers.
+                        processingState = service.processingState
+                        originalImageLiveData = service.originalImageLiveData
+                        processedImageLiveData = service.processedImageLiveData
+                        isAnyTaskRunning = service.isServiceBusy
+                        darkMode = service.darkMode
+                        classificationState = service.classificationState
 
-                        service.processingState.observeForever { state ->
-                            _processingState.postValue(state)
-                        }
-                        service.isServiceBusy.observeForever { isServiceBusy ->
-                            _isAnyTaskRunning.postValue(isServiceBusy)
-                        }
+                        _isServiceReady.postValue(true)
                     }
                 }
             )
@@ -63,38 +68,30 @@ object ServiceRepository {
         }
     }
 
-    fun unbindService(appContext: Context) {
-        if (serviceConnection?.isBound == true) {
-            appContext.unbindService(serviceConnection!!)
-            serviceConnection = null
-            imageProcessingService = null
-        }
-    }
     fun requestTask(task: ProcessingTask) {
         imageProcessingService?.requestTask(task)
             ?: throw RuntimeException("imageProcessingService is null")
     }
-    fun mainActivityObservers() {
 
-        val service = imageProcessingService
-            ?:throw RuntimeException("imageProcessingService is null")
-
-        service.darkMode.observeForever { mode ->
-            _darkMode.postValue(mode)
-        }
+    fun classifyFundusImage(bitmap: Bitmap, imageSize: Int) {
+        imageProcessingService?.classifySingleImage(bitmap, imageSize)
+            ?: throw RuntimeException("imageProcessingService is null")
     }
 
-    fun dashActivityObservers() {
+    fun stopAndUnbindService(appContext: Context) {
+        if (serviceConnection?.isBound == true) {
+            _isServiceReady.postValue(false)
 
-        val service = imageProcessingService
-            ?:throw RuntimeException("imageProcessingService is null")
+            // Observers are removed directly from the service when it is destroyed.
+            // No need to manually remove them here.
 
-        service.originalImageLiveData.observeForever { imageData ->
-            _originalImageLiveData.postValue(imageData)
-        }
+            appContext.unbindService(serviceConnection!!)
+            appContext.stopService(Intent(appContext, ImageProcessingService::class.java))
 
-        service.processedImageLiveData.observeForever { processedImage ->
-            _processedImageLiveData.postValue(processedImage)
+            serviceConnection = null
+            imageProcessingService = null
+
+            Log.i(TAG, "stopAndUnbindService: onDestroy: service is unbounded")
         }
     }
 }

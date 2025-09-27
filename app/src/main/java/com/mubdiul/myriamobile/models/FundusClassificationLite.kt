@@ -1,27 +1,40 @@
 package com.mubdiul.myriamobile.models
 
-import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Build
 import android.util.Log
+import androidx.core.graphics.scale
 import com.mubdiul.myriamobile.utility.ClassificationState
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.nnapi.NnApiDelegate
+import org.tensorflow.lite.support.image.TensorImage
 import org.tensorflow.lite.support.tensorbuffer.TensorBuffer
 import java.io.FileInputStream
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.channels.FileChannel
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 // Corrected class definition
-class FundusClassificationLite private constructor(
+class FundusClassificationLite(
     private val appContext: Context, // Renamed and explicitly noted as application context
     val useNNAPI: Boolean,
 ) {
     private val TAG = "FundusClassificationLite"
+    private val fundusClassificationExecutor = Executors.newSingleThreadExecutor()
+    val classificationDispatcher = fundusClassificationExecutor.asCoroutineDispatcher()
+    private val initializationMutex = Mutex()
+    var isModelInitialized: Boolean = false
+
     private var interpreter: Interpreter? = null
     private var nnApiDelegate: NnApiDelegate? = null
-    private var frameCount = 0
     private var isModelBusy = false
     private val outputSize = 1
 
@@ -30,28 +43,40 @@ class FundusClassificationLite private constructor(
         DataType.UINT8
     )
 
-    fun load() : Boolean {
+    suspend fun loadModel() : Boolean
+    = withContext(classificationDispatcher) {
         try {
-            val modelFile = loadModelFile(appContext)
+            val modelBuffer = loadModelFile()
             val options = setupInterpreterOptions()
-            interpreter = Interpreter(modelFile, options)
-            return true
+            interpreter = Interpreter(modelBuffer, options)
+
+            modelBuffer.rewind()
+            isModelInitialized = true
         } catch (e: Exception) {
             Log.e(TAG, "Error loading TFLite model", e)
-            return false
+            isModelInitialized = false
+        }
+        return@withContext isModelInitialized
+    }
+
+    private fun loadModelFile(): ByteBuffer {
+        return appContext.assets.openFd(
+            "fundus_classifier_int8.tflite"
+        ).use { fileDescriptor ->
+            FileInputStream(fileDescriptor.fileDescriptor).channel.use { fileChannel ->
+                val buffer = fileChannel.map(
+                    FileChannel.MapMode.READ_ONLY,
+                    fileDescriptor.startOffset,
+                    fileDescriptor.declaredLength
+                )
+                buffer.order(ByteOrder.nativeOrder())
+                buffer
+            }
         }
     }
 
-    private fun loadModelFile(context: Context): ByteBuffer {
-        val fileDescriptor = context.assets.openFd("fundus_classifier_int8.tflite")
-        val inputStream = FileInputStream(fileDescriptor.fileDescriptor)
-        val fileChannel = inputStream.channel
-        val startOffset = fileDescriptor.startOffset
-        val declaredLength = fileDescriptor.declaredLength
-        return fileChannel.map(FileChannel.MapMode.READ_ONLY, startOffset, declaredLength)
-    }
-
     private fun setupInterpreterOptions(): Interpreter.Options {
+        closeModel()
         val options = Interpreter.Options()
 
         if (useNNAPI && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -72,54 +97,78 @@ class FundusClassificationLite private constructor(
         return options
     }
 
-    fun predict(inputBuffer: ByteBuffer): ClassificationState? {
-        if (interpreter == null || isModelBusy) {
-            return null
-        }
-        isModelBusy = true
-
-        try {
-            interpreter?.run(inputBuffer, outputBuffer.buffer)
-        } catch (e: Exception) {
-            Log.e(TAG, "TFLite inference failed", e)
-            return null
-        } finally {
-            isModelBusy = false
-        }
-        outputBuffer.getBuffer().rewind()
-        val rawOutput = outputBuffer.getBuffer().get(0).toInt() and 0xFF
-
-        Log.i(TAG, "predict: rawOutput: $rawOutput")
-
-        return when {
-            rawOutput > 128 -> ClassificationState.Fundus
-            rawOutput < 128 -> ClassificationState.NonFundus
-            else -> ClassificationState.Uncertain
-        }
-    }
-    fun close() {
-        nnApiDelegate?.close()
-        interpreter?.close()
+    suspend fun predictFromBitmap(bitmap: Bitmap, imageSize: Int) : ClassificationState {
+        val resized = bitmap.scale(imageSize, imageSize)
+        val tensorImage = TensorImage.fromBitmap(resized)
+        bitmap.recycle()
+        return predict(tensorImage.buffer)
     }
 
-    companion object {
-        @SuppressLint("StaticFieldLeak")
-        // For this application this class is never initialized anywhere else and only uses
-        // application context. hence for this application no possibilities of memory leak
+    suspend fun predict(inputBuffer: ByteBuffer): ClassificationState
+    = initializationMutex.withLock {
+        withContext(classificationDispatcher) {
+            var rawOutput: Int
 
+            try {
+                if (!isModelInitialized) {
+                    throw IllegalStateException("Model is not initialized")
+                }
+                if (isModelBusy) {
+                    throw IllegalStateException("Model is busy")
+                }
+                isModelBusy = true
 
-        @Volatile
-        private var INSTANCE: FundusClassificationLite? = null
+                interpreter?.run(inputBuffer, outputBuffer.buffer)
+                    ?: throw IllegalStateException("Model is not loaded")
 
-        fun getInstance(
-            context: Context,
-            useNNAPI: Boolean = true
-        ): FundusClassificationLite {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: FundusClassificationLite(
-                    context.applicationContext, useNNAPI
-                ).also { INSTANCE = it }
+                rawOutput = outputBuffer.getBuffer().get(0).toInt() and 0xFF
+            }
+            catch (e: Exception){
+                rawOutput = 0
+                Log.e(TAG, "predict: ", e)
+            }
+            finally {
+                inputBuffer.rewind()
+                outputBuffer.buffer.rewind()
+                isModelBusy = false
+            }
+            return@withContext when {
+                rawOutput > 128 -> ClassificationState.Fundus
+                rawOutput < 128 -> ClassificationState.NonFundus
+                else -> ClassificationState.Uncertain
             }
         }
+    }
+    fun closeModel() {
+        interpreter?.let {
+            nnApiDelegate?.close()
+            nnApiDelegate = null
+            it.close()
+        }
+        interpreter = null
+    }
+    fun closeDispatchers() {
+        if (isModelInitialized) {
+            try {
+                closeModel()
+            } finally {
+                isModelInitialized = false // Ensure this is always set, even if closeModel() throws
+            }
+        }
+        try {
+            fundusClassificationExecutor.shutdown()
+            if (!fundusClassificationExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+                fundusClassificationExecutor.shutdownNow()
+            }
+        } catch (e: InterruptedException) {
+            Log.w(TAG, "closeDispatchers: ", e)
+            Thread.currentThread().interrupt()
+            fundusClassificationExecutor.shutdownNow()
+        } finally {
+            if (!fundusClassificationExecutor.isShutdown) {
+                fundusClassificationExecutor.shutdownNow()
+            }
+        }
+        Log.i(TAG, "closeDispatchers: FundusClassificationRepository resources are closed")
     }
 }

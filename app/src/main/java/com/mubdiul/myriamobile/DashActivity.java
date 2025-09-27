@@ -14,6 +14,7 @@ import android.view.View;
 import android.widget.PopupMenu;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
@@ -26,13 +27,15 @@ import com.mubdiul.myriamobile.databinding.ActivityDashBinding;
 import com.mubdiul.myriamobile.fragments.CameraFragment;
 import com.mubdiul.myriamobile.fragments.ImageProcessingFragment;
 import com.mubdiul.myriamobile.fragments.SettingsFragment;
-import com.mubdiul.myriamobile.models.UserSettings;
 import com.mubdiul.myriamobile.repository.FileHandlingRepository;
 import com.mubdiul.myriamobile.repository.ServiceRepository;
+import com.mubdiul.myriamobile.utility.Constants;
 import com.mubdiul.myriamobile.utility.ErrorListDialog;
+import com.mubdiul.myriamobile.utility.ExitConfirmationDialogFragment;
 import com.mubdiul.myriamobile.utility.ProcessingState;
 import com.mubdiul.myriamobile.view_models.CameraState;
 import com.mubdiul.myriamobile.view_models.CameraViewModel;
+import com.mubdiul.myriamobile.view_models.CameraViewModelFactory;
 import com.mubdiul.myriamobile.view_models.DashViewModelFactory;
 import com.mubdiul.myriamobile.view_models.DashViewModelV2;
 import com.mubdiul.myriamobile.view_models.SettingsViewModel;
@@ -43,7 +46,7 @@ import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.List;
 
-public class DashActivity extends AppCompatActivity {
+public class DashActivity extends AppCompatActivity implements ExitConfirmationDialogFragment.ExitConfirmationListener {
 
     final private String TAG = "DashActivity";
 
@@ -71,10 +74,15 @@ public class DashActivity extends AppCompatActivity {
 
         ServiceRepository serviceRepository = ServiceRepository.INSTANCE;
 
-        dashViewModel = new ViewModelProvider(this, new DashViewModelFactory(serviceRepository))
-                .get(DashViewModelV2.class);
+        dashViewModel = new ViewModelProvider(
+                this,
+                new DashViewModelFactory(serviceRepository)
+        ).get(DashViewModelV2.class);
 
-        cameraViewModel = new ViewModelProvider(this).get(CameraViewModel.class);
+        cameraViewModel = new ViewModelProvider(
+                this,
+                new CameraViewModelFactory(serviceRepository)
+        ).get(CameraViewModel.class);
 
         FileHandlingRepository fileHandlingRepository =
                 FileHandlingRepository.Companion.getInstance(getApplicationContext());
@@ -103,24 +111,58 @@ public class DashActivity extends AppCompatActivity {
             SettingsFragment settingsFragment = new SettingsFragment();
 
             fragmentManager.beginTransaction()
-                    .add(R.id.fragmentContainer, cameraFragment, UserSettings.CAMERA_FRAGMENT)
+                    .add(R.id.fragmentContainer, cameraFragment, Constants.CAMERA_FRAGMENT)
                     .hide(cameraFragment) // Hide after camera initialized
                     .commitNow(); // Camera attaches safely
 
             fragmentManager.beginTransaction()
-                    .add(R.id.fragmentContainer, settingsFragment, UserSettings.SETTINGS_FRAGMENT)
+                    .add(R.id.fragmentContainer, settingsFragment, Constants.SETTINGS_FRAGMENT)
                     .hide(settingsFragment)
                     .commitNow();
 
             fragmentManager.beginTransaction()
-                    .add(R.id.fragmentContainer, processingFragment, UserSettings.IMAGE_PROCESSING)
+                    .add(R.id.fragmentContainer, processingFragment, Constants.IMAGE_PROCESSING)
                     .commitNow();
             galleryItem.setChecked(true);
 
         }
 
-        setupViewListeners();
-        observers(); //viewmodel and image loading (android) result observers
+        dashViewModel.isServiceReady().observe(this, isReady -> {
+            if (isReady) {
+                Log.i(TAG, "onCreate: isReady called");
+                setupViewListeners();
+                observers();
+                dashViewModel.listenToService();
+            }
+        });
+
+        filePickerObserver();
+        getOnBackPressedDispatcher().addCallback(this, onBackPressedCallback);
+    }
+    private final OnBackPressedCallback onBackPressedCallback = new OnBackPressedCallback(true) {
+        @Override
+        public void handleOnBackPressed() {
+
+            if (!isProcessingFragmentInView()) {
+                switchToImageProcessingFragment();
+            }
+            else {
+                new ExitConfirmationDialogFragment()
+                        .show(getSupportFragmentManager(), "ExitConfirmationDialogFragment");
+            }
+        }
+    };
+    @Override
+    public void onExitConfirmed() {
+        ServiceRepository.INSTANCE.stopAndUnbindService(this.getApplicationContext());
+        finishAffinity();
+    }
+
+    private boolean isProcessingFragmentInView(){
+        Fragment processingFragment = fragmentManager.findFragmentByTag(
+                Constants.IMAGE_PROCESSING
+        );
+        return (processingFragment != null) && (!processingFragment.isHidden());
     }
 
     private void setupViewListeners() {
@@ -219,13 +261,13 @@ public class DashActivity extends AppCompatActivity {
 
         //TODO() optimization may be possible by refactoring the bellow inits
         Fragment cameraFragment = fragmentManager.findFragmentByTag(
-                UserSettings.CAMERA_FRAGMENT
+                Constants.CAMERA_FRAGMENT
         );
         Fragment processingFragment = fragmentManager.findFragmentByTag(
-                UserSettings.IMAGE_PROCESSING
+                Constants.IMAGE_PROCESSING
         );
         Fragment settingsFragment = fragmentManager.findFragmentByTag(
-                UserSettings.SETTINGS_FRAGMENT
+                Constants.SETTINGS_FRAGMENT
         );
 
         FragmentTransaction transaction = fragmentManager.beginTransaction();
@@ -233,7 +275,7 @@ public class DashActivity extends AppCompatActivity {
         if (cameraFragment == null) {
 
             cameraFragment = new CameraFragment();
-            transaction.add(R.id.fragmentContainer, cameraFragment, UserSettings.CAMERA_FRAGMENT)
+            transaction.add(R.id.fragmentContainer, cameraFragment, Constants.CAMERA_FRAGMENT)
                     .show(cameraFragment);
         }
         else if (cameraFragment.isHidden()) {
@@ -257,13 +299,13 @@ public class DashActivity extends AppCompatActivity {
         activityDashBinding.toolbarTitle.setText(R.string.app_name);
 
         Fragment cameraFragment = fragmentManager.findFragmentByTag(
-                UserSettings.CAMERA_FRAGMENT
+                Constants.CAMERA_FRAGMENT
         );
         Fragment processingFragment = fragmentManager.findFragmentByTag(
-                UserSettings.IMAGE_PROCESSING
+                Constants.IMAGE_PROCESSING
         );
         Fragment settingsFragment = fragmentManager.findFragmentByTag(
-                UserSettings.SETTINGS_FRAGMENT
+                Constants.SETTINGS_FRAGMENT
         );
 
         FragmentTransaction transaction = fragmentManager.beginTransaction();
@@ -273,7 +315,7 @@ public class DashActivity extends AppCompatActivity {
             transaction.add(
                 R.id.fragmentContainer,
                 processingFragment,
-                UserSettings.IMAGE_PROCESSING
+                Constants.IMAGE_PROCESSING
             );
         } else if (processingFragment.isHidden()) {
             transaction.show(processingFragment);
@@ -295,13 +337,13 @@ public class DashActivity extends AppCompatActivity {
         activityDashBinding.toolbarTitle.setText(R.string.settings_text);
 
         Fragment cameraFragment = fragmentManager.findFragmentByTag(
-                UserSettings.CAMERA_FRAGMENT
+                Constants.CAMERA_FRAGMENT
         );
         Fragment processingFragment = fragmentManager.findFragmentByTag(
-                UserSettings.IMAGE_PROCESSING
+                Constants.IMAGE_PROCESSING
         );
         Fragment settingsFragment = fragmentManager.findFragmentByTag(
-                UserSettings.SETTINGS_FRAGMENT
+                Constants.SETTINGS_FRAGMENT
         );
 
         FragmentTransaction transaction = fragmentManager.beginTransaction();
@@ -311,7 +353,7 @@ public class DashActivity extends AppCompatActivity {
             transaction.add(
                 R.id.fragmentContainer,
                 settingsFragment,
-                UserSettings.SETTINGS_FRAGMENT
+                Constants.SETTINGS_FRAGMENT
             );
         } else if (settingsFragment.isHidden()) {
             transaction.show(settingsFragment);
@@ -328,15 +370,16 @@ public class DashActivity extends AppCompatActivity {
         transaction.commit();
 
     }
+
     private void setSelectionForLoadedFragment() {
         Fragment cameraFragment = fragmentManager.findFragmentByTag(
-                UserSettings.CAMERA_FRAGMENT
+                Constants.CAMERA_FRAGMENT
         );
         Fragment processingFragment = fragmentManager.findFragmentByTag(
-                UserSettings.IMAGE_PROCESSING
+                Constants.IMAGE_PROCESSING
         );
         Fragment settingsFragment = fragmentManager.findFragmentByTag(
-                UserSettings.SETTINGS_FRAGMENT
+                Constants.SETTINGS_FRAGMENT
         );
         if (cameraFragment != null && !cameraFragment.isHidden()) {
             cameraItem.setChecked(true);
@@ -348,15 +391,18 @@ public class DashActivity extends AppCompatActivity {
             settingItem.setChecked(true);
         }
     }
-    private void observers(){
-        //File Picker
+
+    private void filePickerObserver() {
         filePickerLauncher = registerForActivityResult(
-            new ActivityResultContracts.StartActivityForResult(),
-            result -> {
-                if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
-                    onResultFound(result.getData().getData()); // same as camera
-                }
-            });
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                        onResultFound(result.getData().getData()); // same as camera
+                    }
+                });
+    }
+
+    private void observers(){
 
         cameraViewModel.getLoadRequestFromCameraFragment().observe(this, this::onResultFound);
 
@@ -364,16 +410,23 @@ public class DashActivity extends AppCompatActivity {
             switch (state) {
                 case ProcessingState.CurrentProgress currentProgress ->{
 
-                        activityDashBinding.progressStatusView.progressStatusUpdateText(
-                            currentProgress.getTitle(),
-                            currentProgress.getMessage(),
-                            currentProgress.getPercentage()
-                        );
+                    activityDashBinding.progressStatusView.setClickable(false);
+                    activityDashBinding.progressStatusView.setEnabled(false);
+                    activityDashBinding.progressStatusView.setFocusable(false);
+
+                    activityDashBinding.progressStatusView.progressStatusUpdateText(
+                        currentProgress.getTitle(),
+                        currentProgress.getMessage(),
+                        currentProgress.getPercentage()
+                    );
+
                     currentProgress.getHideEnabled();
                 }
                 case ProcessingState.Issues issues -> {
-                    boolean issueHideEnabled =
-                            UserSettings.INSTANCE.getUiSettings().getAutoHideCompleteStatus();
+                    boolean issueHideEnabled = dashViewModel
+                            .getUserSettings()
+                            .getUiSettings()
+                            .getAutoHideCompleteStatus();
 
                     List<String> issueList = issues.getFailedModules();
 
@@ -384,6 +437,10 @@ public class DashActivity extends AppCompatActivity {
                         ErrorListDialog errorListDialog = new ErrorListDialog(
                                 this, issueList
                         );
+
+                        activityDashBinding.progressStatusView.setClickable(true);
+                        activityDashBinding.progressStatusView.setEnabled(true);
+                        activityDashBinding.progressStatusView.setFocusable(true);
 
                         activityDashBinding.progressStatusView.setOnClickListener(
                                 v -> errorListDialog.show()
@@ -397,6 +454,12 @@ public class DashActivity extends AppCompatActivity {
 
                     } else if (issueList.size() == 1) {
                         activityDashBinding.progressStatusView.requestFocus();
+
+                        activityDashBinding.progressStatusView.setClickable(false);
+                        activityDashBinding.progressStatusView.setEnabled(false);
+                        activityDashBinding.progressStatusView.setFocusable(false);
+
+
                         activityDashBinding.progressStatusView.progressStatusUpdateText(
                                 "An error occurred!",
                                 issueList.get(0),
@@ -414,7 +477,10 @@ public class DashActivity extends AppCompatActivity {
                                 100
                         );
                         activityDashBinding.progressStatusView.hideProgressStatus(
-                                UserSettings.INSTANCE.getUiSettings().getAutoHideCompleteStatus()
+                                dashViewModel
+                                        .getUserSettings()
+                                        .getUiSettings()
+                                        .getAutoHideCompleteStatus()
                         );
                 }
                 default -> {
@@ -459,8 +525,6 @@ public class DashActivity extends AppCompatActivity {
         //dashViewModel.fetchSettings(); //TODO() verify works
     }
     private void onResultFound(Uri uri) {
-        //switchToImageProcessingFragment();
-
         activityDashBinding.bottomNavigation.setSelectedItemId(R.id.nav_gallery);
         activityDashBinding.progressStatusView.showProgressStatusView(() -> {
             Log.i(TAG, "onResultFound: Fade-in finished, now starting next operation...");
