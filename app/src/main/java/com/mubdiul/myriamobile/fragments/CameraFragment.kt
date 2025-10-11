@@ -2,6 +2,7 @@ package com.mubdiul.myriamobile.fragments
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
 import android.view.LayoutInflater
@@ -25,8 +26,8 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
+import com.mubdiul.myriamobile.R
 import com.mubdiul.myriamobile.databinding.FragmentCameraBinding
-import com.mubdiul.myriamobile.models.UserSettings
 import com.mubdiul.myriamobile.utility.ClassificationState
 import com.mubdiul.myriamobile.utility.FundusProcessingAndroid
 import com.mubdiul.myriamobile.view_models.CameraState
@@ -48,6 +49,7 @@ class CameraFragment : Fragment() {
     // ... rest of your fragment code
     private lateinit var cameraExecutor: ExecutorService
     private lateinit var imageCapture: ImageCapture
+    private var defaultColor: Int = 0
     private var camera: Camera? = null
     private var isCameraRunning = false
     // Activity Result API for permissions
@@ -86,6 +88,16 @@ class CameraFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        val attributes = requireContext().theme.obtainStyledAttributes(
+            intArrayOf(com.google.android.material.R.attr.colorSurfaceContainer)
+        )
+
+        try {
+            defaultColor = attributes.getColor(0, Color.TRANSPARENT)
+        } finally {
+            attributes.recycle()
+        }
 
         cameraExecutor = Executors.newSingleThreadExecutor()
 
@@ -139,23 +151,35 @@ class CameraFragment : Fragment() {
                 }
             }
 
+            var hasColorChanged = false
+
             viewModel.classificationState.collect { state ->
                 when (state) {
                     is ClassificationState.Fundus -> {
                         binding.tvDetectionResult.text = "Fundus Image: Detected"
-                        //viewModel.getCameraUri() // generates URI and posts it to LiveData
-                        if (UserSettings.imageSettings.autoCaptureFundusImage) {
+
+                        binding.bottomOptionsLayout.setBackgroundResource(R.color.green)
+
+                        if (viewModel.userSettings.imageSettings.autoCaptureFundusImage) {
                             captureFundusPhoto()
                         }
+                        hasColorChanged = true
                     }
                     is ClassificationState.NonFundus -> {
+                        if (hasColorChanged) {
+                            binding.bottomOptionsLayout.setBackgroundColor(defaultColor)
+                        }
                         binding.tvDetectionResult.text = "Fundus Image: Not Detected"
+                        hasColorChanged = false
                     }
                     is ClassificationState.Uncertain -> {
                         binding.tvDetectionResult.text = "Fundus Image: May Be?"
+                        binding.bottomOptionsLayout.setBackgroundResource(R.color.orange_700)
+                        hasColorChanged = true
                     }
                     is ClassificationState.NotDetected -> {
                         Log.i(TAG, "setupObservers: ${ClassificationState.NotDetected }")
+                        binding.bottomOptionsLayout.setBackgroundColor(defaultColor)
                     }
                 }
             }
@@ -231,7 +255,7 @@ class CameraFragment : Fragment() {
                 .build()
                 .also {
                     it.setAnalyzer(cameraExecutor) { imageProxy ->
-                        if (UserSettings.imageSettings.doFundusClassification) {
+                        if (viewModel.userSettings.imageSettings.doFundusClassification) {
                             val bitmap = FundusProcessingAndroid.yuvToRgb(imageProxy)
                             viewModel.classifyCameraFundusImage(bitmap)
                         }

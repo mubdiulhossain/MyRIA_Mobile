@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.mubdiul.myriamobile.services.ImageProcessingService
@@ -24,7 +25,7 @@ object ServiceRepository {
     val isServiceReady: LiveData<Boolean> get() = _isServiceReady
 
     // Public properties to be assigned directly from the service
-    lateinit var processingState: LiveData<ProcessingState>
+    lateinit var processingState: LiveData<ProcessingState?>
         private set
     lateinit var originalImageLiveData: LiveData<ImageData?>
         private set
@@ -62,15 +63,31 @@ object ServiceRepository {
                     }
                 }
             )
-            Intent(appContext, ImageProcessingService::class.java).also { intent ->
-                appContext.bindService(intent, serviceConnection!!, Context.BIND_AUTO_CREATE)
+            Intent(
+                appContext,
+                ImageProcessingService::class.java
+            ).also { intent ->
+                ContextCompat.startForegroundService(appContext, intent)
+                appContext.bindService(
+                    intent,
+                    serviceConnection!!,
+                    Context.BIND_AUTO_CREATE
+                )
             }
         }
     }
+    fun isServiceRunning(): Boolean {
+        return serviceConnection != null
+    }
 
     fun requestTask(task: ProcessingTask) {
-        imageProcessingService?.requestTask(task)
-            ?: throw RuntimeException("imageProcessingService is null")
+        if (isServiceRunning()){
+            imageProcessingService?.requestTask(task)
+                ?: throw RuntimeException("imageProcessingService is null")
+        }
+        else {
+            throw RuntimeException("Service is not running")
+        }
     }
 
     fun classifyFundusImage(bitmap: Bitmap, imageSize: Int) {
@@ -81,9 +98,6 @@ object ServiceRepository {
     fun stopAndUnbindService(appContext: Context) {
         if (serviceConnection?.isBound == true) {
             _isServiceReady.postValue(false)
-
-            // Observers are removed directly from the service when it is destroyed.
-            // No need to manually remove them here.
 
             appContext.unbindService(serviceConnection!!)
             appContext.stopService(Intent(appContext, ImageProcessingService::class.java))

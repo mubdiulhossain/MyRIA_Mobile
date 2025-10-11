@@ -6,7 +6,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Process;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
@@ -24,6 +23,7 @@ import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.mubdiul.myriamobile.databinding.ActivityDashBinding;
 import com.mubdiul.myriamobile.fragments.CameraFragment;
 import com.mubdiul.myriamobile.fragments.ImageProcessingFragment;
@@ -32,7 +32,6 @@ import com.mubdiul.myriamobile.repository.FileHandlingRepository;
 import com.mubdiul.myriamobile.repository.ServiceRepository;
 import com.mubdiul.myriamobile.utility.Constants;
 import com.mubdiul.myriamobile.utility.ErrorListDialog;
-import com.mubdiul.myriamobile.utility.ExitConfirmationDialogFragment;
 import com.mubdiul.myriamobile.utility.ProcessingState;
 import com.mubdiul.myriamobile.view_models.CameraState;
 import com.mubdiul.myriamobile.view_models.CameraViewModel;
@@ -47,7 +46,7 @@ import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.List;
 
-public class DashActivity extends AppCompatActivity implements ExitConfirmationDialogFragment.ExitConfirmationListener {
+public class DashActivity extends AppCompatActivity {
 
     final private String TAG = "DashActivity";
 
@@ -140,6 +139,7 @@ public class DashActivity extends AppCompatActivity implements ExitConfirmationD
         filePickerObserver();
         getOnBackPressedDispatcher().addCallback(this, onBackPressedCallback);
     }
+
     private final OnBackPressedCallback onBackPressedCallback = new OnBackPressedCallback(true) {
         @Override
         public void handleOnBackPressed() {
@@ -148,15 +148,21 @@ public class DashActivity extends AppCompatActivity implements ExitConfirmationD
                 switchToImageProcessingFragment();
             }
             else {
-                new ExitConfirmationDialogFragment()
-                        .show(getSupportFragmentManager(), "ExitConfirmationDialogFragment");
+                requestExit();
             }
         }
     };
-    @Override
-    public void onExitConfirmed() {
-        ServiceRepository.INSTANCE.stopAndUnbindService(this.getApplicationContext());
-        finishAffinity();
+    private void requestExit() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Confirm exit?")
+                .setMessage("Are you sure you want to exit?\n\nAny current process will be terminated.")
+                .setPositiveButton("Exit", (dialog, which) -> {
+                    closeOrRestartApplication(false);
+                })
+                .setNegativeButton("Cancel", (dialog, which) -> {
+                    dialog.dismiss();
+                })
+                .show();
     }
 
     private boolean isProcessingFragmentInView(){
@@ -408,6 +414,12 @@ public class DashActivity extends AppCompatActivity implements ExitConfirmationD
         cameraViewModel.getLoadRequestFromCameraFragment().observe(this, this::onResultFound);
 
         dashViewModel.getProcessingState().observe(this, state-> {
+
+            if (state == null) {
+                activityDashBinding.progressStatusView.hideProgressStatus(false);
+                return; // Exit the observer, as there's no state to process yet.
+            }
+
             switch (state) {
                 case ProcessingState.CurrentProgress currentProgress ->{
 
@@ -514,23 +526,27 @@ public class DashActivity extends AppCompatActivity implements ExitConfirmationD
             }
         });
         settingsViewModel.getExecuteRestart().observe(this, execute -> {
-            Log.i(TAG, "observers: "+execute);
+            Log.i(TAG, "observers getExecuteRestart: "+execute);
             if (execute!=null && execute) {
-                Log.i(TAG, "observers: getExecuteRestart");
-                restartApplication();
+                closeOrRestartApplication(true);
             }
         });
     }
-    private void restartApplication() {
-        Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
-        if (intent != null) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+    private void closeOrRestartApplication(Boolean isRestart) {
+        ServiceRepository.INSTANCE.stopAndUnbindService(this.getApplicationContext());
+        if (isRestart) {
+            Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
 
-            startActivity(intent);
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                startActivity(intent);
+                finishAffinity();
+            } else {
+                Log.e("AppControl", "Could not find launch intent for restart.");
+            }
 
-            Process.killProcess(Process.myPid());
         } else {
-            Log.e("RestartApp", "Could not find launch intent for package: " + getPackageName());
+            finishAffinity();
         }
     }
 

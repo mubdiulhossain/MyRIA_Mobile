@@ -16,6 +16,8 @@
     <color name="white">#FFFFFFFF</color>
     <color name="dark_gray">#5A5A5A</color>
 
+    <color name="green">#00FF00</color>
+
     <color name="loaded_image_background">#121212</color>
 
     <color name="text_hint_day">#3A3A3A</color>

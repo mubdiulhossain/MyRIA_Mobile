@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.View;
 
 import androidx.activity.OnBackPressedCallback;
@@ -15,17 +16,16 @@ import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.app.ActivityCompat;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.mubdiul.myriamobile.databinding.ActivityMainBinding;
 import com.mubdiul.myriamobile.models.UserSettings;
 import com.mubdiul.myriamobile.repository.ServiceRepository;
 import com.mubdiul.myriamobile.utility.Constants;
-import com.mubdiul.myriamobile.utility.ExitConfirmationDialogFragment;
 import com.mubdiul.myriamobile.utility.ProcessingState;
 import com.mubdiul.myriamobile.view_models.MainViewModel;
 import com.mubdiul.myriamobile.view_models.MainViewModelFactory;
 
-public class MainActivity extends
-        AppCompatActivity implements ExitConfirmationDialogFragment.ExitConfirmationListener {
+public class MainActivity extends AppCompatActivity {
 
     private static final int WRITE_PERMISSION = 101;
     private ActivityMainBinding activityMainBinding;
@@ -46,14 +46,21 @@ public class MainActivity extends
             = new OnBackPressedCallback(true) {
         @Override
         public void handleOnBackPressed() {
-            new ExitConfirmationDialogFragment()
-                    .show(getSupportFragmentManager(), "ExitConfirmationDialogFragment");
+            requestExit();
         }
     };
-    @Override
-    public void onExitConfirmed() {
-        ServiceRepository.INSTANCE.stopAndUnbindService(this.getApplicationContext());
-        finishAffinity();
+    private void requestExit() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Confirm exit?")
+                .setMessage("Are you sure you want to exit?")
+                .setPositiveButton("Exit", (dialog, which) -> {
+                    ServiceRepository.INSTANCE.stopAndUnbindService(this.getApplicationContext());
+                    finishAffinity();
+                })
+                .setNegativeButton("Cancel", (dialog, which) -> {
+                    dialog.dismiss();
+                })
+                .show();
     }
 
     private void checkPermissionsAndInit() {
@@ -117,6 +124,7 @@ public class MainActivity extends
         ).get(MainViewModel.class);
 
         mainViewModel.isServiceReady().observe(this, isReady -> {
+            Log.i(TAG, "init: isReady:"+isReady);
             if (isReady) {
                 attachObservers();
 
@@ -127,6 +135,9 @@ public class MainActivity extends
 
     public void attachObservers() {
         mainViewModel.getProcessingState().observe(this, state -> {
+            if (state == null) {
+                return;
+            }
             switch (state) {
                 case ProcessingState.CurrentProgress currentProgress -> {
                     activityMainBinding.loadingTextInfo.setText(currentProgress.getTitle());

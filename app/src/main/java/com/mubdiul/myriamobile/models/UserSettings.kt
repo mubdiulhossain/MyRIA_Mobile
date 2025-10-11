@@ -34,6 +34,9 @@ object UserSettings {
     fun resetImageSettings() {
         this.imageSettings = ImageSettings()
     }
+    fun resetUISettings() {
+        this.uiSettings = UISettings()
+    }
 
     fun initImageDirs(
         mRIACapturedPath: String,

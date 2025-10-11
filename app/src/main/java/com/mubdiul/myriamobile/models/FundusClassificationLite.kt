@@ -82,14 +82,12 @@ class FundusClassificationLite(
             try {
                 nnApiDelegate = NnApiDelegate()
                 options.addDelegate(nnApiDelegate)
-                options.setNumThreads(1)
-                Log.i(TAG, "NNAPI delegate enabled")
-                return options
+                //return options
             } catch (e: Exception) {
-                Log.e(TAG, "NNAPI delegate failed. Falling back to CPU.", e)
+                Log.w(TAG, "NNAPI delegate failed. Falling back to CPU.", e)
             }
         }
-
+        options.setUseXNNPACK(true)
         val cpuThreads = Runtime.getRuntime().availableProcessors()
         options.setNumThreads(cpuThreads)
         Log.i(TAG, "Using $cpuThreads CPU threads")

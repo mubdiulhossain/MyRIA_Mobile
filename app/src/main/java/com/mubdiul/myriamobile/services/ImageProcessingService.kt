@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.Binder
 import android.os.IBinder
 import android.util.Log
-import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.mubdiul.myriamobile.models.CanonicalImage
@@ -64,8 +63,8 @@ class ImageProcessingService() : Service() {
 
     // ------------------- Shared UIs-------------------
 
-    private val _processingState = MutableLiveData<ProcessingState>()
-    val processingState: LiveData<ProcessingState> get() = _processingState
+    private val _processingState = MutableLiveData<ProcessingState?>(null)
+    val processingState: LiveData<ProcessingState?> get() = _processingState
 
     // ------------------- MainActivity UIs-------------------
 
@@ -108,18 +107,31 @@ class ImageProcessingService() : Service() {
     private val binder = LocalBinder()
 
     override fun onBind(intent: Intent): IBinder = binder
-
     override fun onCreate() {
         super.onCreate()
+
+        notificationManager = MRIANotificationManager(applicationContext)
+
+        startForeground(
+            Constants.NOTIFICATION_ID,
+            notificationManager.getInitialNotification("Service initializing...")
+        )
         Log.i(TAG, "Service created")
         repositoryFile = FileHandlingRepository.getInstance(applicationContext)
         repositoryPython = PythonRepository(applicationContext)
         lesionDetectionLite = LesionDetectionLite(applicationContext)
         fundusClassificationLite = FundusClassificationLite(applicationContext)
         imageProcessUtil = FundusProcessingAndroid
-
-        notificationManager = MRIANotificationManager(applicationContext)
     }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Log.i(TAG, "onStartCommand: Start Command Issued")
+        startForeground(
+            Constants.NOTIFICATION_ID,
+            notificationManager.getInitialNotification("Service initializing...")
+        )
+        return START_STICKY
+    }
+
 
     fun requestTask(task: ProcessingTask) {
         notificationManager.dismissNotification()
@@ -130,10 +142,15 @@ class ImageProcessingService() : Service() {
                 try {
                     when (task) {
                         is ProcessingTask.LoadModules -> {
-                            notificationManager.getInitialNotification("Loading Modules")
-                            _isServiceBusy.postValue(true)
-                            loadProcessingModules()
-                            notificationManager.dismissNotification()
+                            if(!isModuleLoadCompleted) {
+                                notificationManager.getInitialNotification("Loading Modules")
+                                _isServiceBusy.postValue(true)
+                                loadProcessingModules()
+                                notificationManager.dismissNotification()
+                            }
+                            else {
+                                Log.w(TAG, "requestTask: LoadModules, Module was initialized before")
+                            }
                         }
 
                         is ProcessingTask.LoadImage -> {
@@ -162,7 +179,6 @@ class ImageProcessingService() : Service() {
                 }
                 finally {
                     _isServiceBusy.postValue(false)
-                    serviceScopeJob?.cancel()
                 }
             }
         }
@@ -1033,20 +1049,30 @@ class ImageProcessingService() : Service() {
         var updatingState : ImageProcessingState,
         val issues : MutableList<String>
     )
-
-
     override fun onDestroy() {
         super.onDestroy()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        NotificationManagerCompat.from(this).cancel(Constants.NOTIFICATION_ID)
+        closeEverything()
+    }
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        //closeEverything()
+    }
+    private fun closeEverything() {
 
+        _processingState.postValue(null)
+
+        stopForeground(STOP_FOREGROUND_REMOVE)
+
+        notificationManager.dismissNotification()
         isModuleLoadCompleted = false
 
         serviceJob.cancel()
+        serviceScopeJob?.cancel()
+
         repositoryPython.closeDispatcher()
         lesionDetectionLite.closeDispatcher()
         fundusClassificationLite.closeDispatchers()
 
-        Log.i(TAG, "ImageProcessingService: onDestroy: modules are closed")
+        Log.i(TAG, "modules are closed")
     }
 }

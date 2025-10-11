@@ -6,6 +6,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.mubdiul.myriamobile.models.UserSettings
 import com.mubdiul.myriamobile.repository.ServiceRepository
 import com.mubdiul.myriamobile.utility.ClassificationState
 import com.mubdiul.myriamobile.utility.Constants
@@ -34,6 +35,8 @@ class CameraViewModel(
     private var frameCount = 0
     private val framesToSkip = 20
 
+    val userSettings = UserSettings
+
     // ------------------- Classification -------------------
     fun resetFrameCounter() {
         frameCount = 0
@@ -41,22 +44,11 @@ class CameraViewModel(
     fun classifyCameraFundusImage(
         bitmap : Bitmap,
     ) {
+        if (frameCount++ % framesToSkip != 0) {
+            return
+        }
         val imageSize = Constants.FUNDUS_CLASSIFIER_IMAGE_SIZE
         serviceRepository.classifyFundusImage(bitmap, imageSize)
-
-        /*viewModelScope.launch(FundusClassificationRepository.fundusClassificationExecutorDispatcher) {
-            if (frameCount++ % framesToSkip != 0) {
-                return@launch
-            }
-            val resized = bitmap.scale(imageSize, imageSize)
-            val tensorImage = TensorImage.fromBitmap(resized)
-            val inputBuffer = tensorImage.buffer
-
-            val classificationResult  = FundusClassificationRepository.getFundusClassPrediction(inputBuffer)
-            _classificationState.value = classificationResult
-            Log.i(TAG, "processCameraFrame: prediction = $classificationResult")
-            bitmap.recycle() // TODO() if image is fundus we may need this. idk
-        }*/
     }
 }
 class CameraViewModelFactory(

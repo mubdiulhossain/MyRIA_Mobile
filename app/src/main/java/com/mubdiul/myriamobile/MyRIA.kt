@@ -2,7 +2,6 @@ package com.mubdiul.myriamobile
 
 import android.util.Log
 import com.chaquo.python.android.PyApplication
-import com.mubdiul.myriamobile.repository.ServiceRepository
 
 class MyRIA : PyApplication() {
 
@@ -23,9 +22,9 @@ class MyRIA : PyApplication() {
     override fun onLowMemory() {
         super.onLowMemory()
     }
-    override fun onTerminate() {
+/*    override fun onTerminate() {
         super.onTerminate()
         Log.i(TAG, "onTerminate: mRIA closing")
         ServiceRepository.stopAndUnbindService(applicationContext)
-    }
+    }*/
 }

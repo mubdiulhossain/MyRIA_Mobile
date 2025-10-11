@@ -4,6 +4,7 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.mubdiul.myriamobile.models.ImageSettings
 import com.mubdiul.myriamobile.models.UserSettings
 import com.mubdiul.myriamobile.repository.FileHandlingRepository
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,7 @@ class SettingsViewModel(
     val executeRestart: MutableLiveData<Boolean?> = _executeRestart
 
     val userSettings = UserSettings
+    val defaultImageSettings = ImageSettings()
 
     private var currentSettingsHashCode: Int = 0
 

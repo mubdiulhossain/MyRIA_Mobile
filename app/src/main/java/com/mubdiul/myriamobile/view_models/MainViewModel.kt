@@ -11,21 +11,22 @@ import com.mubdiul.myriamobile.utility.ProcessingTask
 class MainViewModel(private val serviceRepository: ServiceRepository) : ViewModel() {
 
     private val TAG = "MainViewModel"
-    private var hasInitialized = false
     val isServiceReady: LiveData<Boolean> = ServiceRepository.isServiceReady
-
-    val processingState: LiveData<ProcessingState>
+    val processingState: LiveData<ProcessingState?>
         get() = serviceRepository.processingState
 
     val darkMode: LiveData<Int>
         get() = serviceRepository.darkMode
 
     fun loadModules() {
-        if (isServiceReady.value == true  && !hasInitialized) {
-            serviceRepository.requestTask(ProcessingTask.LoadModules)
-            hasInitialized = true
-
-            Log.i(TAG, "Service is ready, starting module initialization.")
+        try {
+            if (isServiceReady.value == true) {
+                serviceRepository.requestTask(ProcessingTask.LoadModules)
+                Log.i(TAG, "Service is ready, starting module initialization.")
+            }
+        }
+        catch (e: Exception) {
+            Log.e(TAG, "loadModules: ", e)
         }
     }
 }

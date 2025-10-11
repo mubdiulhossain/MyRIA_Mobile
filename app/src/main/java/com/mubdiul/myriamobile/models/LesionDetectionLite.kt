@@ -86,9 +86,7 @@ class LesionDetectionLite(
 
     }
     private fun setupInterpreterOptions(useGPU: Boolean): Interpreter.Options {
-
         closeModel()
-
         val options = Interpreter.Options()
 
         if (useGPU) {
@@ -97,35 +95,25 @@ class LesionDetectionLite(
                 if (compatList.isDelegateSupportedOnThisDevice) {
                     gpuDelegate = GpuDelegate(compatList.bestOptionsForThisDevice)
                     options.addDelegate(gpuDelegate)
-                    Log.i(TAG, "GPU delegate enabled")
-                    return options
-                } else {
-                    Log.i(TAG, "GPU not supported")
                 }
-            }
-            catch (e: Throwable) {
-                Log.e(TAG, "GPU delegate creation failed", e)
-            }
-        }
-        try {
-            if (Build.VERSION.SDK_INT >= 27){  // NNAPI available since Android 8.1
-                nnApiDelegate = NnApiDelegate() // default options
-                options.addDelegate(nnApiDelegate)
-                options.setUseNNAPI(true)
-                Log.i(TAG, "NNAPI delegate enabled")
-                return options
-            }
-            throw Exception("Android API doesn't support NNAPI")
-        }
-        catch (e: Throwable) {
-            Log.e(TAG, "NNAPI delegate not supported.", e)
+            } catch (e: Throwable) {}
         }
 
-        val cpuThreads = Runtime.getRuntime().availableProcessors()
-        options.setNumThreads(cpuThreads)
-        Log.i(TAG, "Using $cpuThreads CPU threads")
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                nnApiDelegate = NnApiDelegate()
+                options.addDelegate(nnApiDelegate)
+            } else {
+                throw Exception()
+            }
+        } catch (e: Throwable) {}
+
+        options.setUseXNNPACK(true)
+        options.setNumThreads(Runtime.getRuntime().availableProcessors())
+
         return options
     }
+
 
     /**
      * Preprocesses a fundus image for a TFLite model.

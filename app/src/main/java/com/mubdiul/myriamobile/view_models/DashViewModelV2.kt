@@ -33,7 +33,7 @@ class DashViewModelV2(
     val processedImageLiveData: LiveData<Bitmap?>
         get() = serviceRepository.processedImageLiveData
 
-    val processingState: LiveData<ProcessingState>
+    val processingState: LiveData<ProcessingState?>
         get() = serviceRepository.processingState
 
     val isAnyTaskRunning: LiveData<Boolean>

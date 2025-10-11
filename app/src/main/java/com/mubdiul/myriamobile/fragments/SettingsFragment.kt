@@ -1,6 +1,5 @@
 package com.mubdiul.myriamobile.fragments
 
-import android.app.AlertDialog
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.LayoutInflater
@@ -13,15 +12,15 @@ import androidx.appcompat.view.ContextThemeWrapper
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textview.MaterialTextView
 import com.mubdiul.myriamobile.R
 import com.mubdiul.myriamobile.databinding.FragmentSettingsBinding
-import com.mubdiul.myriamobile.dialogs.SettingsPendingRestartDialog
 import com.mubdiul.myriamobile.utility.Constants
 import com.mubdiul.myriamobile.view_models.SettingsViewModel
 import yuku.ambilwarna.AmbilWarnaDialog
 
-class SettingsFragment : Fragment(), SettingsPendingRestartDialog.RestartConfirmationListener {
+class SettingsFragment : Fragment(){
 
     private val TAG = "SettingsFragment"
     private var _binding: FragmentSettingsBinding? = null
@@ -62,8 +61,9 @@ class SettingsFragment : Fragment(), SettingsPendingRestartDialog.RestartConfirm
             AppCompatDelegate.setDefaultNightMode(mode)
         }
 
-        binding.colorResetButton.setOnClickListener { initDefaultMaskColorView() }
-        binding.resetImageSettingsButton.setOnClickListener { initDefaultImageSettings() }
+        binding.colorResetButton.setOnClickListener { resetDefaultMaskColors() }
+        binding.resetImageSettingsButton.setOnClickListener { resetDefaultImageSettings() }
+        binding.resetDefaultUI.setOnClickListener { resetDefaultUISettings() }
     }
 
     private fun initImageSettingsView() {
@@ -75,18 +75,7 @@ class SettingsFragment : Fragment(), SettingsPendingRestartDialog.RestartConfirm
         binding.seekBarResizeSetting.progress = resizeValue - 25
         binding.textViewResizeSeekLabel.text = "$resizeValue%"
     }
-    override fun onRestartConfirmed(confirmed : Boolean, settingsTag: String) {
-        if (settingsTag == Constants.USE_GPU_TAG) {
-            if (confirmed) {
-                viewModel.userSettings.imageSettings.useGPUForLesion = binding.useGPUForLesion.isChecked
-                viewModel.saveSettingsToFile(true)
-            }
-            else {
-                binding.useGPUForLesion.isChecked =
-                    viewModel.userSettings.imageSettings.useGPUForLesion
-            }
-        }
-    }
+
     private fun imageSettingUpdates() {
         binding.identifyROICheckbox.setOnCheckedChangeListener { button, checked ->
             viewModel.userSettings.imageSettings.setIdentifyROISafe(checked)
@@ -95,14 +84,14 @@ class SettingsFragment : Fragment(), SettingsPendingRestartDialog.RestartConfirm
             }
         }
         binding.useGPUForLesion.setOnCheckedChangeListener { _, checked ->
-            val currentValue = viewModel.userSettings.imageSettings.useGPUForLesion
 
-            if (checked != currentValue) {
-                SettingsPendingRestartDialog(Constants.USE_GPU_TAG)
-                    .show(childFragmentManager, "SettingsPendingRestartDialog")
-            } else {
+            if (checked != viewModel.userSettings.imageSettings.useGPUForLesion) {
+                requestRestart(Constants.USE_GPU_TAG)
+            }
+            else {
                 viewModel.userSettings.imageSettings.useGPUForLesion = checked
             }
+
         }
 
         binding.odDLAssistCheckBox.setOnCheckedChangeListener { _, checked ->
@@ -120,8 +109,18 @@ class SettingsFragment : Fragment(), SettingsPendingRestartDialog.RestartConfirm
             }
         })
     }
-    private fun initDefaultImageSettings() {
-        AlertDialog.Builder(requireContext())
+    private fun resetDefaultMaskColors() {
+        MaterialAlertDialogBuilder(requireContext())
+            .setMessage("Reset Mask to default?")
+            .setPositiveButton("Yes") { _, _ ->
+                viewModel.userSettings.resetMasksColorSettings()
+                initMaskColorSettingLayout()
+            }
+            .setNegativeButton("No", null)
+            .show()
+    }
+    private fun resetDefaultImageSettings() {
+        MaterialAlertDialogBuilder(requireContext())
             .setMessage("Reset Image Settings to default?")
             .setPositiveButton("Yes") { _, _ ->
                 viewModel.userSettings.resetImageSettings()
@@ -131,15 +130,43 @@ class SettingsFragment : Fragment(), SettingsPendingRestartDialog.RestartConfirm
             .show()
     }
 
-    private fun initDefaultMaskColorView() {
-        AlertDialog.Builder(requireContext())
-            .setMessage("Reset Mask to default?")
+    private fun resetDefaultUISettings() {
+        MaterialAlertDialogBuilder(requireContext())
+            .setMessage("Reset UI to default?")
             .setPositiveButton("Yes") { _, _ ->
-
-                viewModel.userSettings.resetMasksColorSettings()
-                initMaskColorSettingLayout()
+                viewModel.userSettings.resetUISettings()
+                initUISettings()
             }
             .setNegativeButton("No", null)
+            .show()
+    }
+    private fun requestRestart(tag: String) {
+
+        val message =  if (tag == Constants.USE_GPU_TAG) {
+            "Model needs to be reloaded to apply this change.\nRestart?"
+        }
+        else {
+            "App needs to be restarted to apply this change.\nRestart?"
+        }
+
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("App Restart Required")
+            .setMessage(message)
+            .setPositiveButton("Restart") { _, _ ->
+                if (tag == Constants.USE_GPU_TAG) {
+                    viewModel.userSettings.imageSettings.useGPUForLesion =
+                        binding.useGPUForLesion.isChecked
+                }
+
+                viewModel.saveSettingsToFile(true)
+            }
+            .setNegativeButton("Cancel") { _, _ ->
+                if (tag == Constants.USE_GPU_TAG) {
+                    binding.useGPUForLesion.isChecked =
+                        viewModel.userSettings.imageSettings.useGPUForLesion
+                }
+
+            }
             .show()
     }
     private fun initMaskColorSettingLayout() {
