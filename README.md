@@ -98,13 +98,6 @@ This study introduces three distinctive retinal analysis methods with six featur
 
 ---
 
-## Disclaimer
-
-This application is for research and educational demonstration only.  
-It is not a certified medical device and must not be used for clinical diagnosis or treatment.
-
----
-
 ## Related Resources
 - Publications: [To be linked]
 - Awards & Exhibitions: [To be linked]
