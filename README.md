@@ -4,7 +4,16 @@ mRIA is a standalone Android application for on-device retinal image analysis an
 It serves as the mobile deployment layer of a larger research framework, integrating multiple pre- and post-processing modules and an optimized deep-learning model for local inference.
 
 > This repository contains the Android component only.  
-> Model parameters, training, validation, and dataset processing are handled in a separate Python workspace [here].
+> Model parameters, training, validation, and dataset processing are handled in a separate Python workspace: [RBV_OD_and_DR_Multiclass_Segmentation](https://github.com/mubdiulhossain/RBV_OD_and_DR_Multiclass_Segmentation).
+
+<p align="center">
+  <img src="assets/screen1.jpg" alt="mRIA screenshot 1" height="500">
+  &nbsp;&nbsp;&nbsp;
+  <img src="assets/screen2.jpg" alt="mRIA screenshot 2" height="500">
+</p>
+<p align="center">
+  <em>mRIA running on Android.</em>
+</p>
 
 ---
 
@@ -72,6 +81,7 @@ The application offers a proof-of-concept for Computer-Assisted Diagnosis System
 | Service Class          | In Progress        | Issues running on background, not consistent            |
 | Chaquopy Python Bridge | Maintained         | For RBV/OD processing                                   |
 | Bug Fixes / QA         | Ongoing            | Stability tuning during UI transition                   |
+
 ---
 
 ## Setup & Build Instructions
@@ -99,9 +109,21 @@ This study introduces three distinctive retinal analysis methods with six featur
 ---
 
 ## Related Resources
-- Publications: [To be linked]
-- Awards & Exhibitions: [To be linked]
-- Research summary and model documentation: (internal workspace)
+
+**Publications**
+- Mobile Implementation of Retinal Image Analysis for Efficient Vessel, Optic Disc, and Lesion Detection – Journal of Informatics and Visualization (JOIV), November 2023. [DOI](https://dx.doi.org/10.30630/joiv.7.3-2.2363)
+- Optimized Smartphone-Based Implementation of B-COSFIRE Filter for Retinal Blood Vessel Segmentation – IEEE International Conference on Computing (ICOCO), 2023. [DOI](https://doi.org/10.1109/ICOCO56118.2022.10031761)
+- Automatic Detection of Retinal Optic Disc using Vessel Inpainting – IEEE International Conference on Signal Image Technology & Internet-Based Systems (SITIS), 2023. [DOI](https://dx.doi.org/10.1109/SITIS57111.2022.00028)
+
+**Awards & Exhibitions**
+- Invited to showcase mRIA at the "AI for Everyone" Opening Ceremony, Intel and Ministry of Economics, Malaysia (January 2024)
+- Gold Award – International Invention, Innovation & Technology Exhibition (ITEX), May 2023
+- Outstanding Innovation Award – Malaysia Technology Expo (MTE), March 2023
+- Gold Award – Malaysia Technology Expo (MTE), March 2023
+- Best Paper Award – IEEE International Conference on Computing (ICOCO), November 2022
+
+**Research and model documentation**
+- [RBV_OD_and_DR_Multiclass_Segmentation](https://github.com/mubdiulhossain/RBV_OD_and_DR_Multiclass_Segmentation)
 
 ---
 
@@ -115,4 +137,4 @@ This repository contains only the Android application layer of the mRIA system.
 
 **Author:** [Mubdiul Hossain](mailto:mubdiul@outlook.com)  
 **LinkedIn:** [https://www.linkedin.com/in/mubdiul/](https://www.linkedin.com/in/mubdiul/)  
-**Repository:** Private – Development Version
+**Repository:** Development Version
