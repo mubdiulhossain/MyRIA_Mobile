@@ -113,7 +113,7 @@ This study introduces three distinctive retinal analysis methods with six featur
 **Publications**
 - Mobile Implementation of Retinal Image Analysis for Efficient Vessel, Optic Disc, and Lesion Detection – Journal of Informatics and Visualization (JOIV), November 2023. [DOI](https://dx.doi.org/10.30630/joiv.7.3-2.2363)
 - Optimized Smartphone-Based Implementation of B-COSFIRE Filter for Retinal Blood Vessel Segmentation – IEEE International Conference on Computing (ICOCO), 2023. [DOI](https://doi.org/10.1109/ICOCO56118.2022.10031761)
-- Automatic Detection of Retinal Optic Disc using Vessel Inpainting – IEEE International Conference on Signal Image Technology & Internet-Based Systems (SITIS), 2023. [DOI](https://dx.doi.org/10.1109/SITIS57111.2022.00028)
+- Automatic Detection of Retinal Optic Disc using Vessel Inpainting – IEEE International Conference on Signal Image Technology & Internet-Based Systems (SITIS), 2022. [DOI](https://dx.doi.org/10.1109/SITIS57111.2022.00028)
 
 **Awards & Exhibitions**
 - Invited to showcase mRIA at the "AI for Everyone" Opening Ceremony, Intel and Ministry of Economics, Malaysia (January 2024)
